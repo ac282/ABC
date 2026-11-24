@@ -98,7 +98,9 @@ GRIP_CLOSE_PULSE = 1760
 # the block's min-area rectangle; a cube repeats every 90 deg, so the angle is
 # folded into -45..+45.  Only applies to clearly-sized, clearly-rotated cubes.
 GRASP_ROLL_GAIN = 0.7
-GRASP_ROLL_SIGN = 1.0
+# Sign flipped: with +1 a slightly rotated cube got worse, which means the
+# wrist was turning away from the cube's faces rather than onto them.
+GRASP_ROLL_SIGN = -1.0
 GRASP_ROLL_MAX_DEG = 20.0
 GRASP_ROLL_DEADBAND_DEG = 10.0
 GRASP_ROLL_MIN_AREA = 8000.0
