@@ -1380,7 +1380,9 @@ class AutoPickService:
         roll_offset = 0
         rel_angle = 0.0
         if GRASP_CORNER_MODE and self._last:
-            rel_angle = float(self._last.get("angle", 0.0)) % 90.0
+            # Prefer the edge direction measured from the four box corners.
+            base_angle = float(self._last.get("edge_angle", self._last.get("angle", 0.0)))
+            rel_angle = base_angle % 90.0
             if rel_angle > 45.0:
                 rel_angle -= 90.0
             if abs(rel_angle) > GRASP_CORNER_THRESHOLD_DEG:

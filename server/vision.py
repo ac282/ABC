@@ -233,6 +233,28 @@ def detect_color(frame: bytes, color: str, min_fill: float = 0.28, max_area_frac
     except Exception:
         solidity = fill
 
+    # Orientation from the four corners (same idea as OpenCV minAreaRect +
+    # boxPoints): the longest side gives a stable edge direction, and the four
+    # side lengths tell whether the marker really is a square face.
+    edge_angle = angle
+    edges = []
+    try:
+        for i in range(4):
+            xa, ya = corners[i]
+            xb, yb = corners[(i + 1) % 4]
+            edges.append(round(((xb - xa) ** 2 + (yb - ya) ** 2) ** 0.5, 1))
+        k = max(range(4), key=lambda i: edges[i])
+        xa, ya = corners[k]
+        xb, yb = corners[(k + 1) % 4]
+        a = math.degrees(math.atan2(yb - ya, xb - xa)) % 180.0
+        if a > 90.0:
+            a -= 180.0
+        if a > 45.0:
+            a -= 90.0
+        edge_angle = round(a, 1)
+    except Exception:
+        edge_angle = angle
+
     border = 0
     if x0 <= 0:
         border += 1
@@ -254,6 +276,8 @@ def detect_color(frame: bytes, color: str, min_fill: float = 0.28, max_area_frac
         "center": [round(center_x / width, 3), round(center_y / height, 3)],
         "polygon": corners,
         "angle": angle,
+        "edge_angle": edge_angle,
+        "edges": edges,
         "size": [width, height],
     }
     if fill < min_fill or area > width * height * max_area_fraction:
