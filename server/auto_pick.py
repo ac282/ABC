@@ -97,11 +97,12 @@ GRIP_CLOSE_PULSE = 1760
 # Square-on cube -> grip the FACES (no roll).  A cube placed at an angle is
 # gripped by two opposite CORNERS instead: rotate the wrist to the cube's
 # diagonal.  Either diagonal works, so the sign of the roll is not critical.
-# Corner grip is OFF: clamping two opposite corners is unstable on this gripper
-# and shoots the cube out ("弹开").  Faces only, which is the verified path.
-GRASP_CORNER_MODE = False
-GRASP_CORNER_THRESHOLD_DEG = 15.0
-GRASP_ROLL_MAX_DEG = 32.0
+# Operator observation: grabbing corner-to-corner holds better than grabbing a
+# face, so the wrist is always rolled onto the cube's diagonal (45 deg from the
+# measured face angle) and the jaws close across two opposite corners.
+GRASP_CORNER_MODE = True
+GRASP_CORNER_THRESHOLD_DEG = -1.0
+GRASP_ROLL_MAX_DEG = 40.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
@@ -1402,7 +1403,9 @@ class AutoPickService:
             if rel > 45.0:
                 rel -= 90.0
             if abs(rel) > GRASP_CORNER_THRESHOLD_DEG:
-                target = rel - (45.0 if rel > 0 else -45.0)
+                # Either diagonal works, so pick the smaller rotation:
+                # target = rel -/+ 45 (for rel = 0 this is -45, a pure diagonal).
+                target = rel - 45.0 * (1.0 if rel >= 0 else -1.0)
                 target = max(-GRASP_ROLL_MAX_DEG, min(GRASP_ROLL_MAX_DEG, target))
                 roll_offset = int(round(target * 7.4))
         lift_pose = None
