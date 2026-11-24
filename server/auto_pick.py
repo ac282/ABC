@@ -94,6 +94,14 @@ APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
 GRIP_CLOSE_PULSE = 1760
+# Roll the wrist (S5) so the jaws line up with the cube's faces.  Measured on
+# the block's min-area rectangle; a cube repeats every 90 deg, so the angle is
+# folded into -45..+45.  Only applies to clearly-sized, clearly-rotated cubes.
+GRASP_ROLL_GAIN = 0.7
+GRASP_ROLL_SIGN = 1.0
+GRASP_ROLL_MAX_DEG = 20.0
+GRASP_ROLL_DEADBAND_DEG = 10.0
+GRASP_ROLL_MIN_AREA = 8000.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
@@ -1383,6 +1391,15 @@ class AutoPickService:
             extra_descent = int(round(max(0.0, min(45.0, distance_ratio * 120.0))))
         else:
             extra_descent = 0
+        # Wrist roll to match the cube's orientation.
+        roll_offset = 0
+        if GRASP_ROLL_GAIN > 0 and before_area >= GRASP_ROLL_MIN_AREA and self._last:
+            rel = float(self._last.get("angle", 0.0)) % 90.0
+            if rel > 45.0:
+                rel -= 90.0
+            if abs(rel) > GRASP_ROLL_DEADBAND_DEG:
+                deg = max(-GRASP_ROLL_MAX_DEG, min(GRASP_ROLL_MAX_DEG, rel * GRASP_ROLL_GAIN))
+                roll_offset = int(round(deg * 7.4 * GRASP_ROLL_SIGN))
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
@@ -1397,6 +1414,8 @@ class AutoPickService:
                 # descent so the jaws go around the cube instead of its corner.
                 pose[2] = max(500, pose[2] - 12 - extra_descent - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
+                if roll_offset:
+                    pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
                 # Squeeze a little harder than the factory value.
                 pose[6] = GRIP_CLOSE_PULSE
