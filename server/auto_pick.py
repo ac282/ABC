@@ -1176,8 +1176,11 @@ class AutoPickService:
         if final.get("found"):
             fx, fy = final.get("center", [0.5, 0.5])
             farea = float(final.get("area", 0))
-            if (abs(fx - target_cx) <= 0.075 and abs(fy - target_cy) <= 0.075
-                    and farea >= 0.55 * target_area):
+            # If the block is plainly in view, attempt the grasp from here
+            # rather than declaring failure -- a missed centring must never
+            # stop a block the camera can actually see.
+            if (abs(fx - target_cx) <= 0.14 and abs(fy - target_cy) <= 0.14
+                    and farea >= 1500.0):
                 self._last = final
                 self._message = "已对准，就地抓取"
                 return True
@@ -1351,9 +1354,14 @@ class AutoPickService:
                 raise AutoPickError("已停止")
             self._last = self._detect()
             if not self._approach_and_center():
-                # Still not aligned: start the whole cycle again rather than
-                # dumping the operator out with an error after one hiccup.
-                return self._freeze_and_grab()
+                # Still not aligned.  If the block is in view, grab from where
+                # we are instead of bouncing the operator out with an error.
+                check = self._detect()
+                if check.get("found") and float(check.get("area", 0)) >= 1500:
+                    self._last = check
+                    self._message = "对准受限，直接尝试抓取"
+                else:
+                    return self._freeze_and_grab()
         before_area = float(self._last.get("area", 0)) if self._last else 0.0
         self._state = "grasping"
         self._message = "执行与红色方块相同的动作组 3–7"
