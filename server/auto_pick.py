@@ -827,6 +827,12 @@ class AutoPickService:
             self._sleep(0.2)
         return self._ref_target_ok(self._detect())
 
+    def _remember_found_base(self) -> None:
+        try:
+            self._last_found_base = int(self._pulse(1))
+        except Exception:
+            pass
+
     def _search_probe(self) -> bool:
         """True as soon as any part of the requested colour is in the frame."""
         try:
@@ -842,6 +848,7 @@ class AutoPickService:
         if not self._color_ok(det):
             return False
         if self._ref_target_ok(det):
+            self._remember_found_base()
             return True
         area = float(det.get("area", 0))
         solidity = float(det.get("solidity", 0.0))
@@ -857,6 +864,7 @@ class AutoPickService:
             # Stop the pan at the first glimpse: the approach loop takes over
             # from any size, it no longer needs the block to be big already.
             self._last = det
+            self._remember_found_base()
             self._message = f"看到{det.get('color', self._color)}方块，停止扫描，开始慢慢对准"
             return True
         return False
@@ -920,6 +928,19 @@ class AutoPickService:
         """
         self._state = "searching"
         self._message = "底座转一整圈找方块"
+        # Most grabs happen near where the last one succeeded, so look there
+        # FIRST: one probe instead of a 30 s lap.  If it is not there the normal
+        # sweep runs unchanged.
+        try:
+            last_base = getattr(self, "_last_found_base", None)
+            if last_base:
+                self._message = "先看上次找到方块的位置"
+                self._base_slow_step(int(last_base))
+                self._sleep(0.15)
+                if self._search_probe():
+                    return True
+        except Exception:
+            pass
         band = 0
         forearm_dir = SEARCH_FOREARM_FIRST_DIR
         while not self._cancel.is_set():
