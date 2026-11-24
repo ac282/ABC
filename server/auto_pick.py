@@ -1375,8 +1375,12 @@ class AutoPickService:
         # get extra travel -- the far case stops about 2 cm high otherwise.
         nominal = 32554.0
         if before_area > 0 and before_area < nominal:
-            shortfall = nominal / max(1500.0, before_area) - 1.0
-            extra_descent = int(round(max(0.0, min(40.0, shortfall * 45.0))))
+            # Geometry, not a guess: apparent area falls with the square of the
+            # distance, so d/d0 = sqrt(A0/A).  The jaws must travel further down
+            # in proportion to (d/d0 - 1): 2 cm of extra drop at 1.276x distance
+            # is 4.6 deg (34 us), hence ~120 us per unit of distance ratio.
+            distance_ratio = (nominal / max(1500.0, before_area)) ** 0.5 - 1.0
+            extra_descent = int(round(max(0.0, min(45.0, distance_ratio * 120.0))))
         else:
             extra_descent = 0
         lift_pose = None
