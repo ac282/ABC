@@ -94,15 +94,6 @@ APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
 GRIP_CLOSE_PULSE = 1760
-# Square-on cube -> grip the FACES (no roll).  A cube placed at an angle is
-# gripped by two opposite CORNERS instead: rotate the wrist to the cube's
-# diagonal.  Either diagonal works, so the sign of the roll is not critical.
-# Operator observation: grabbing corner-to-corner holds better than grabbing a
-# face, so the wrist is always rolled onto the cube's diagonal (45 deg from the
-# measured face angle) and the jaws close across two opposite corners.
-GRASP_CORNER_MODE = True
-GRASP_CORNER_THRESHOLD_DEG = -1.0
-GRASP_ROLL_MAX_DEG = 40.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
@@ -136,10 +127,6 @@ COLOR_ALIASES = {
 }
 TARGET_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_target.json"
 MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
-# Grasp log: every attempt records the pose it used and whether the cube was
-# actually lifted.  Later attempts at a similar arm extension bias themselves
-# toward what worked (or slightly deeper if everything there has been failing).
-GRASP_MEMORY_FILE = Path(__file__).resolve().parents[1] / "data" / "grasp_memory.json"
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
 # Defaults; a one-point calibration replaces them with the image position of
@@ -453,13 +440,6 @@ class AutoPickService:
                 self._state = "done"
                 self._message = "自动抓取完成"
         except AutoPickError as exc:
-            try:
-                ctx = getattr(self, "_grasp_ctx", {}) or {}
-                if ctx:
-                    self._remember(ctx.get("extension", 0), ctx.get("extra", 0),
-                                  ctx.get("roll", 0), ctx.get("area", 0), False)
-            except Exception:
-                pass
             with self._lock:
                 self._state = "error"
                 self._message = str(exc)
@@ -1077,16 +1057,8 @@ class AutoPickService:
             self._last = detection
             cx, cy = detection.get("center", [0.5, 0.5])
             area = float(detection.get("area", 0))
-            # The camera sits ~9 cm behind/above the jaws, so the image point
-            # that puts the J AWS over a cube moves toward the frame centre as
-            # the cube gets farther away.  Scale the calibrated offset by the
-            # distance ratio (sqrt of the area ratio) -- this is the near-to-far
-            # derivation, not a fudge.
-            dist_ratio = max(0.85, min(1.6, (32554.0 / max(1500.0, area)) ** 0.5))
-            tx = 0.5 + (target_cx - 0.5) / dist_ratio
-            ty = 0.5 + (target_cy - 0.5) / dist_ratio
-            err_x = cx - tx
-            err_y = cy - ty
+            err_x = cx - target_cx
+            err_y = cy - target_cy
             if abs(err_x) > 0.06:
                 x_ok = False
             elif abs(err_x) < 0.045:
@@ -1214,42 +1186,6 @@ class AutoPickService:
                 return True
         self._message = "对不准方块"
         return False
-
-    def _memory_rows(self) -> list:
-        try:
-            rows = json.loads(GRASP_MEMORY_FILE.read_text(encoding="utf-8"))
-            return rows if isinstance(rows, list) else []
-        except Exception:
-            return []
-
-    def _memory_extra(self, extension: int) -> int:
-        """Extra descent learned from earlier attempts at a similar extension."""
-        near = [r for r in self._memory_rows() if abs(int(r.get("extension", 0)) - extension) <= 150]
-        if not near:
-            return 0
-        ok = sum(1 for r in near if r.get("ok"))
-        bad = len(near) - ok
-        if bad > ok:
-            return 10
-        if ok > bad:
-            return -5
-        return 0
-
-    def _remember(self, extension: int, extra: int, roll: int, area: float, ok: bool) -> None:
-        rows = self._memory_rows()
-        rows.append({
-            "t": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "extension": int(extension),
-            "extra": int(extra),
-            "roll": int(roll),
-            "area": int(area),
-            "ok": bool(ok),
-        })
-        try:
-            GRASP_MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
-            GRASP_MEMORY_FILE.write_text(json.dumps(rows[-150:], ensure_ascii=False, indent=1), encoding="utf-8")
-        except Exception:
-            pass
 
     def _enter_observation_band(self) -> None:
         """Pull the arm into a viewing band without ever touching the base.
@@ -1379,9 +1315,8 @@ class AutoPickService:
                 for channel in range(1, 6)
             ]
             items.append({"channel": 6, "pulse": target[6]})
-            # Gentler and slower: the gripper used to shake while lifting.
-            self.controller.set_bus_servos(items, 700)
-            self._sleep(1.0)
+            self.controller.set_bus_servos(items, 500)
+            self._sleep(0.75)
 
     def _freeze_and_grab(self) -> None:
         if not (getattr(self.controller, "mode", "") == "hardware" and getattr(self.controller, "link_open", False)):
@@ -1435,30 +1370,6 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
-        # FAR-ONLY depth compensation.  Below 300 us of extension the arm is in
-        # the "near" configuration whose behaviour is verified good, so nothing
-        # changes there.  Beyond that the factory drop stops short, ~1.4 cm per
-        # 300 us of extra extension (measured: 2 cm at ~550 us).
-        extension = max(0, REF_SEEK[2] - centered[1]) + max(0, REF_SEEK[3] - centered[2])
-        self._grasp_ctx = {"extension": extension, "area": before_area, "extra": 0, "roll": 0}
-        extra_descent = int(round(max(0.0, min(60.0, (extension - 200) * 0.10))))
-        # Bias by what actually worked/failed at this extension before.
-        extra_descent = max(0, min(70, extra_descent + self._memory_extra(extension)))
-        # Faces vs corners.  A cube repeats every 90 deg, so fold the measured
-        # angle into -45..+45; when it is out of square by more than ~15 deg,
-        # roll the wrist onto the DIAGONAL and clamp two opposite corners.
-        roll_offset = 0
-        if GRASP_CORNER_MODE and self._last:
-            rel = float(self._last.get("angle", 0.0)) % 90.0
-            if rel > 45.0:
-                rel -= 90.0
-            if abs(rel) > GRASP_CORNER_THRESHOLD_DEG:
-                # Either diagonal works, so pick the smaller rotation:
-                # target = rel -/+ 45 (for rel = 0 this is -45, a pure diagonal).
-                target = rel - 45.0 * (1.0 if rel >= 0 else -1.0)
-                target = max(-GRASP_ROLL_MAX_DEG, min(GRASP_ROLL_MAX_DEG, target))
-                roll_offset = int(round(target * 7.4))
-        self._grasp_ctx.update({"extra": extra_descent, "roll": roll_offset})
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
@@ -1471,10 +1382,8 @@ class AutoPickService:
             if index in (2, 3):
                 # A little more depth at the moment of closing, plus the extra
                 # descent so the jaws go around the cube instead of its corner.
-                pose[2] = max(500, pose[2] - 12 - extra_descent - getattr(self, "_grasp_depth_offset", 0))
+                pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
-                if roll_offset:
-                    pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
                 # Squeeze a little harder than the factory value.
                 pose[6] = GRIP_CLOSE_PULSE
@@ -1489,26 +1398,6 @@ class AutoPickService:
                 # before group 6 closes.
                 self.controller.set_bus_servo(6, 1200, 400)
                 self._sleep(3.0)
-                # Rolling the wrist swings the jaws around its axis, so the cube
-                # drifts off the jaw centre -- that is how it ended up holding
-                # ONE corner.  Re-aim after the roll so both corners straddle it.
-                if roll_offset:
-                    for _ in range(4):
-                        probe = self._detect()
-                        if not probe.get("found"):
-                            break
-                        px, py = probe.get("center", [0.60, 0.55])
-                        dx, dy = px - 0.60, py - 0.55
-                        if abs(dx) <= 0.04 and abs(dy) <= 0.04:
-                            break
-                        if abs(dx) > 0.03:
-                            self._step_axis(1, max(-4.0, min(4.0, -dx * 40.0)), 340)
-                        probe = self._detect()
-                        if not probe.get("found"):
-                            break
-                        px, py = probe.get("center", [px, py])
-                        if abs(py - 0.55) > 0.03:
-                            self._step_axis(4, max(-4.0, min(4.0, -(py - 0.55) * 40.0)), 340)
             elif index == 3:
                 # Let the jaws settle, then prove the block came along before
                 # the big lift -- this is what used to report "done" over an
@@ -1537,12 +1426,6 @@ class AutoPickService:
             return self._freeze_and_grab()
         # Recheck passed: back up to the carry pose with the block.
         self._lift_in_stages(lift_pose)
-        try:
-            ctx = getattr(self, "_grasp_ctx", {}) or {}
-            self._remember(ctx.get("extension", 0), ctx.get("extra", 0),
-                          ctx.get("roll", 0), ctx.get("area", 0), True)
-        except Exception:
-            pass
         self._state = "done"
         self._message = "抓取成功（已回到抓取点复查，方块不在原位）"
 
