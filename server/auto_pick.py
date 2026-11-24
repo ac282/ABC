@@ -1322,18 +1322,20 @@ class AutoPickService:
         self.controller.set_bus_servos(items, 900)
         self._sleep(1.4)
         self._focus_holdoff = 0.0
-        check = self._detect()
-        if not check.get("found"):
-            # One fixed view can miss a block that was pushed to the frame edge,
-            # so sweep the allowed base range once before declaring success.
-            for edge in (SEARCH_BASE_MAX, SEARCH_BASE_MIN):
-                if self._pan_base(edge, 0, "复查扫一遍"):
-                    found = self._last or {}
-                    area = float(found.get("area", 0))
-                    if max(1200.0, before_area * 0.25) <= area <= before_area * 1.6:
-                        self._message = "复查扫描：方块还在桌面上"
-                        return "still"
-            return "ok"
+        # A single fixed view is NOT enough: a block left on the table can sit
+        # outside it (this is how a failed pick was reported as "done").
+        # Always sweep the whole reachable arc and only then declare success.
+        found_area = 0.0
+        for edge in (SEARCH_BASE_MAX, SEARCH_BASE_MIN, SEARCH_BASE_MAX):
+            if self._pan_base(edge, 0, "复查扫一遍"):
+                probe = self._last or {}
+                found_area = float(probe.get("area", 0))
+                if (max(1200.0, before_area * 0.20) <= found_area <= before_area * 1.6):
+                    self._message = f"复查：方块还在桌面上（面积 {int(found_area)}）"
+                    return "still"
+                # too small to be the cube: keep sweeping
+        self._message = "复查：整圈都没看到方块"
+        return "ok"
         self._last = check
         cx0, cy0 = check.get("center", [0.5, 0.5])
         area0 = float(check.get("area", 0))
