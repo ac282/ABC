@@ -241,17 +241,29 @@ def build_server() -> WebSocketTunnelMCP:
             # same serial port.
             first = ARM1_PORT if ARM1_PORT in devices else devices[0]
             second = ARM2_PORT if ARM2_PORT in devices else (devices[1] if len(devices) > 1 else None)
-            await arm_post(
-                "/api/device/connect",
-                {"port": first, "baudrate": 115200, "protocol": "micropython"},
-            )
+            # Re-connecting a port that is ALREADY open raises on the service, so
+            # treat "already open" as success instead of failing the whole call.
+            try:
+                await arm_post(
+                    "/api/device/connect",
+                    {"port": first, "baudrate": 115200, "protocol": "micropython"},
+                )
+            except Exception as exc:
+                probe = await arm_get("/api/state")
+                if not ((probe.get("connection") or {}).get("open")):
+                    return f"准备机械臂失败（{first}）：{exc}"
             await arm_post("/api/drive/enable")
             state = await arm_get("/api/state")
             done = [f"1号机 {first} 已就绪"]
             if second and await arm2_online():
                 try:
-                    await arm2_request("POST", "/api/device/connect",
-                                       {"port": second, "baudrate": 115200, "protocol": "micropython"})
+                    try:
+                        await arm2_request("POST", "/api/device/connect",
+                                           {"port": second, "baudrate": 115200, "protocol": "micropython"})
+                    except Exception:
+                        probe = await arm2_request("GET", "/api/state")
+                        if not ((probe.get("connection") or {}).get("open")):
+                            raise
                     await arm2_request("POST", "/api/drive/enable")
                     done.append(f"2号机 {second} 已就绪")
                 except Exception as exc:
