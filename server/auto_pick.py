@@ -1404,7 +1404,10 @@ class AutoPickService:
         # Measured from the operator's photo of a far failure: the fingertips
         # stop ~10 cm ABOVE the cube, i.e. the shoulder needs roughly 120 us
         # more travel.  Near blocks keep the verified 0 (and the 1150 floor).
-        far_grasp = before_area < 0.90 * 32554.0
+        # The far/near split MUST sit below the acceptance floor (0.82), or an
+        # ordinary near grasp (area ~0.85-0.95) is misread as "far" and gets the
+        # deep descent, which props the arm up on the table.
+        far_grasp = before_area < 0.70 * 32554.0
         far_extra = 120 if far_grasp else 0
         grasp_shoulder_floor = 1000 if far_grasp else 1150
         # The second photo shows the height is now right but the jaws stop
