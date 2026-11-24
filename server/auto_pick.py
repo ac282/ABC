@@ -113,7 +113,7 @@ GRASP_FORWARD_BALANCE_US = 90
 # Never let the grasp groups drive the arm above these stops: applied on top of
 # an already-high centred pose the factory lift used to run to S2 2364 / S3 2500
 # ("抬得太高，抓不到").
-GRASP_LIMITS = {2: (1100, 2150), 3: (1400, 2250), 4: (500, 1250)}
+GRASP_LIMITS = {2: (1150, 2150), 3: (1400, 2250), 4: (500, 1250)}
 # A block larger than the window is simply close; only a frame-filling block is
 # worth pulling back from.
 SIZE_MAX_RATIO = 1.9
