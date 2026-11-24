@@ -1388,7 +1388,7 @@ class AutoPickService:
         # shoulder/elbow are extended beyond it needs extra travel (about 2 cm
         # for 550 us of extension = 0.06 us per us).
         extension = max(0, REF_SEEK[2] - centered[1]) + max(0, REF_SEEK[3] - centered[2])
-        extra_descent = int(round(max(0.0, min(45.0, extension * 0.06))))
+        extra_descent = int(round(max(0.0, min(55.0, extension * 0.085))))
         # Wrist roll to match the cube's orientation.
         roll_offset = 0
         if GRASP_ROLL_GAIN > 0 and before_area >= GRASP_ROLL_MIN_AREA and self._last:
