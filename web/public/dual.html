@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AXIS 双机操控台</title>
+<style>
+  :root{--bg:#0b0d10;--panel:#12161b;--line:#1e2630;--txt:#e6edf3;--dim:#7d8b99;--ok:#37d67a;--warn:#f5a524;--bad:#ef5350;--acc:#3ea6ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line);background:#0e1216}
+  header h1{margin:0;font-size:15px;letter-spacing:.5px}
+  header .tag{color:var(--dim);font-size:12px}
+  main{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);height:calc(100vh - 49px)}
+  .arm{display:flex;flex-direction:column;background:var(--bg);min-width:0}
+  .armhead{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .armhead b{font-size:14px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--bad)}
+  .dot.on{background:var(--ok)}
+  .view{position:relative;flex:1;min-height:0;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .view img{width:100%;height:100%;object-fit:contain;image-rendering:auto}
+  .box{position:absolute;border:1.5px solid #ffd54f;border-radius:2px;pointer-events:none;display:none}
+  .badge{position:absolute;left:10px;top:10px;background:#0009;padding:3px 8px;border-radius:4px;font-size:12px;color:#cfd8e3}
+  .bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-top:1px solid var(--line);background:var(--panel)}
+  button{background:#1b222b;color:var(--txt);border:1px solid #2a3441;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:12px}
+  button:hover{border-color:var(--acc)}
+  button.on{background:#123a5c;border-color:var(--acc)}
+  button.danger{border-color:#5c2323}
+  button.go{background:#0f3d24;border-color:#1f7a45}
+  .stat{padding:6px 12px 10px;color:var(--dim);font-size:12px;white-space:pre-wrap;word-break:break-all}
+  .stat b{color:var(--txt)}
+  select{background:#1b222b;color:var(--txt);border:1px solid #2a3441;border-radius:6px;padding:5px 8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>AXIS 双机操控台</h1>
+  <span class="tag">左：1 号臂 COM16 · 相机 8101 ／ 右：2 号臂 COM15 · 相机 8102</span>
+</header>
+<main id="root"></main>
+<script>
+const ARMS = [
+  {id:1, api:'http://127.0.0.1:8765', cam:'http://127.0.0.1:8101/snapshot', port:'COM16'},
+  {id:2, api:'http://127.0.0.1:8766', cam:'http://127.0.0.1:8102/snapshot', port:'COM15'},
+];
+const COLORS = [['auto','自动'],['red','红'],['green','绿'],['blue','蓝'],['yellow','黄']];
+
+function el(tag, cls, txt){const e=document.createElement(tag); if(cls)e.className=cls; if(txt!=null)e.textContent=txt; return e;}
+
+ARMS.forEach(a=>{
+  const wrap = el('section','arm');
+  const head = el('div','armhead');
+  const dot = el('span','dot');
+  head.append(dot, el('b',null,'机械臂 '+a.id), el('span','tag', a.port+' · '+a.cam.replace('http://127.0.0.1:','')));
+  const view = el('div','view');
+  const img = el('img'); img.alt='相机'; img.src=a.cam;
+  const box = el('div','box');
+  const badge = el('div','badge','LIVE');
+  view.append(img, box, badge);
+  const bar = el('div','bar');
+  const btnConn = el('button',null,'连接 '+a.port);
+  const btnDrive = el('button',null,'使能驱动');
+  const sel = el('select'); COLORS.forEach(([v,t])=>{const o=el('option',null,t);o.value=v;sel.append(o)});
+  const btnGo = el('button','go','开始抓取');
+  const btnStop = el('button','danger','停止');
+  bar.append(btnConn, btnDrive, sel, btnGo, btnStop);
+  const stat = el('div','stat','连接中…');
+  wrap.append(head, view, bar, stat);
+  document.getElementById('root').append(wrap);
+
+  const api = (p, opt)=>fetch(a.api+p, Object.assign({headers:{'Content-Type':'application/json'}}, opt||{})).then(r=>r.json());
+  const post = (p, body)=>api(p,{method:'POST', body: body?JSON.stringify(body):undefined});
+
+  btnConn.onclick = async ()=>{ stat.textContent='正在连接 '+a.port+'…';
+    try{ await post('/api/device/connect',{port:a.port,baudrate:115200,protocol:'micropython'}); const s=await api('/api/state');
+      stat.textContent = '已连接 '+a.port+' · mode='+s.mode; }catch(e){ stat.textContent='连接失败: '+e; } };
+  btnDrive.onclick = async ()=>{ try{ await post('/api/drive/enable'); stat.textContent='驱动已使能'; }catch(e){ stat.textContent='使能失败: '+e; } };
+  btnGo.onclick = async ()=>{ try{ await post('/api/auto/start',{color:sel.value}); }catch(e){ stat.textContent='启动失败: '+e; } };
+  btnStop.onclick = async ()=>{ try{ await post('/api/auto/stop'); }catch(e){} };
+
+  setInterval(async ()=>{
+    try{
+      const s = await api('/api/state'); const st = await api('/api/auto/status');
+      dot.className='dot'+((s.connection&&s.connection.open)?' on':'');
+      const last = st.last||{};
+      let line = '状态: '+st.state+'  ·  '+(st.message||'');
+      if(last.found) line += '\n识别: '+last.color+'  面积 '+last.area+'  中心 '+last.center.map(v=>v.toFixed(2)).join(',');
+      if(s.busServos && s.busServos.pulses) line += '\n脉宽: '+s.busServos.pulses.join(' / ');
+      stat.textContent = line;
+      // overlay
+      if(last.found && last.bbox && img.naturalWidth){
+        const [x0,y0,x1,y1]=last.bbox;
+        box.style.display='block';
+        box.style.left=(100*x0/img.naturalWidth)+'%'; box.style.top=(100*y0/img.naturalHeight)+'%';
+        box.style.width=(100*(x1-x0)/img.naturalWidth)+'%'; box.style.height=(100*(y1-y0)/img.naturalHeight)+'%';
+      } else { box.style.display='none'; }
+      btnGo.className = 'go'+(st.state==='running'||st.state==='searching'?' on':'');
+    }catch(e){ dot.className='dot'; stat.textContent='后端未响应 ('+a.api+')'; }
+  }, 500);
+
+  // snapshot polling keeps both halves live without MJPEG proxy
+  setInterval(()=>{ img.src = a.cam + '?t=' + Date.now(); }, 250);
+});
+</script>
+</body>
+</html>
