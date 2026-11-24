@@ -1484,7 +1484,11 @@ class AutoPickService:
                 delta = group[channel] - REF_SEEK[channel]
                 low, high = GRASP_LIMITS.get(channel, (500, 2500))
                 if channel == 2:
-                    low = grasp_shoulder_floor
+                    # THE 8 cm LIFT: a floor ABOVE the aligned pose makes the
+                    # clamp raise the arm at the moment of closing (far blocks
+                    # are aligned below 1150).  Never allow the close to be
+                    # higher than the pose we just aligned to.
+                    low = min(grasp_shoulder_floor, centered[1])
                 pose[channel] = max(low, min(high, centered[channel - 1] + delta))
             pose[6] = group[6]
             # Before closing, retract a tiny amount toward the block centre.
