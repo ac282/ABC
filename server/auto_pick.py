@@ -1075,15 +1075,17 @@ class AutoPickService:
                 y_ok = False
             elif abs(err_y) < 0.045:
                 y_ok = True
-            if area < 0.82 * target_area or area > SIZE_MAX_RATIO * target_area:
+            # Require the cube to be properly CLOSE before grasping: 0.82 used
+            # to accept a block that was only just within reach ("刚刚够得着").
+            if area < 0.92 * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
-            elif 0.82 * target_area <= area <= 1.75 * target_area:
+            elif 0.92 * target_area <= area <= 1.55 * target_area:
                 size_ok = True
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
             if (x_ok and y_ok and size_ok
-                    and (x_stuck >= 2 or abs(err_x) <= 0.06)
-                    and (y_stuck >= 2 or abs(err_y) <= 0.06)):
+                    and (x_stuck >= 2 or abs(err_x) <= 0.05)
+                    and (y_stuck >= 2 or abs(err_y) <= 0.05)):
                 # Three fresh frames at the same pose before closing the jaws.
                 confirmed += 1
                 if confirmed >= 3:
