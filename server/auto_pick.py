@@ -94,19 +94,6 @@ APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
 GRIP_CLOSE_PULSE = 1760
-# Roll the wrist (S5) so the jaws line up with the cube's faces.  Measured on
-# the block's min-area rectangle; a cube repeats every 90 deg, so the angle is
-# folded into -45..+45.  Only applies to clearly-sized, clearly-rotated cubes.
-# Roll is OFF: every attempt to rotate the wrist onto the cube's faces made the
-# grasp less reliable (sign/offset of the camera-to-jaw angle is unverified).
-# The cube is handled by position + depth only.
-GRASP_ROLL_GAIN = 0.0
-# Sign flipped: with +1 a slightly rotated cube got worse, which means the
-# wrist was turning away from the cube's faces rather than onto them.
-GRASP_ROLL_SIGN = -1.0
-GRASP_ROLL_MAX_DEG = 20.0
-GRASP_ROLL_DEADBAND_DEG = 10.0
-GRASP_ROLL_MIN_AREA = 8000.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
@@ -1080,14 +1067,9 @@ class AutoPickService:
                 y_ok = False
             elif abs(err_y) < 0.045:
                 y_ok = True
-            # Require the cube to be properly CLOSE before grasping: 0.82 used
-            # to accept a block that was only just within reach ("刚刚够得着").
-            # 0.82 accepted far blocks that were only just within reach (jaws
-            # stopped short); 0.92 was too tight for near blocks.  0.88 is the
-            # middle that still lets the extended arm settle before closing.
-            if area < 0.88 * target_area or area > SIZE_MAX_RATIO * target_area:
+            if area < 0.82 * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
-            elif 0.88 * target_area <= area <= 1.65 * target_area:
+            elif 0.82 * target_area <= area <= 1.75 * target_area:
                 size_ok = True
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
@@ -1375,10 +1357,7 @@ class AutoPickService:
                 # Still not aligned.  If the block is in view, grab from where
                 # we are instead of bouncing the operator out with an error.
                 check = self._detect()
-                # Only grab from here if the cube is roughly at the right
-                # distance; otherwise the jaws close far short of it (that is
-                # the "still a long way off" far-end case).
-                if check.get("found") and float(check.get("area", 0)) >= 0.55 * 32554.0:
+                if check.get("found") and float(check.get("area", 0)) >= 1500:
                     self._last = check
                     self._message = "对准受限，直接尝试抓取"
                 else:
@@ -1391,26 +1370,12 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
-        # ONE-SIDED depth adaptation: a block at the calibrated distance (or
-        # nearer) keeps the known-good depth, and only blocks that are FARTHER
-        # get extra travel -- the far case stops about 2 cm high otherwise.
-        # The apparent area is NOT a distance signal at grasp time: the approach
-        # drives the arm until the area matches the window, so a far cube and a
-        # near one look the same.  What really differs is the ARM EXTENSION.
-        # The factory drop was tuned at the seek pose; every microsecond the
-        # shoulder/elbow are extended beyond it needs extra travel (about 2 cm
-        # for 550 us of extension = 0.06 us per us).
+        # FAR-ONLY depth compensation.  Below 300 us of extension the arm is in
+        # the "near" configuration whose behaviour is verified good, so nothing
+        # changes there.  Beyond that the factory drop stops short, ~1.4 cm per
+        # 300 us of extra extension (measured: 2 cm at ~550 us).
         extension = max(0, REF_SEEK[2] - centered[1]) + max(0, REF_SEEK[3] - centered[2])
-        extra_descent = int(round(max(0.0, min(55.0, extension * 0.085))))
-        # Wrist roll to match the cube's orientation.
-        roll_offset = 0
-        if GRASP_ROLL_GAIN > 0 and before_area >= GRASP_ROLL_MIN_AREA and self._last:
-            rel = float(self._last.get("angle", 0.0)) % 90.0
-            if rel > 45.0:
-                rel -= 90.0
-            if abs(rel) > GRASP_ROLL_DEADBAND_DEG:
-                deg = max(-GRASP_ROLL_MAX_DEG, min(GRASP_ROLL_MAX_DEG, rel * GRASP_ROLL_GAIN))
-                roll_offset = int(round(deg * 7.4 * GRASP_ROLL_SIGN))
+        extra_descent = int(round(max(0.0, min(55.0, (extension - 300) * 0.085))))
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
@@ -1425,12 +1390,9 @@ class AutoPickService:
                 # descent so the jaws go around the cube instead of its corner.
                 pose[2] = max(500, pose[2] - 12 - extra_descent - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
-                if roll_offset:
-                    pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
                 # Squeeze a little harder than the factory value.
                 pose[6] = GRIP_CLOSE_PULSE
-
             if index == 4:
                 # Lift in stages: one fast 800 us swing throws the block out.
                 lift_pose = dict(pose)
