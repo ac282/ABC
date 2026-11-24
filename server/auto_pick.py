@@ -88,8 +88,8 @@ SEARCH_BLOB_FILL = 0.45
 SEARCH_BLOB_SOLIDITY = 0.55
 # Approach safety: never push these joints past their working band, and give up
 # on a target that does not grow while the arm closes in.
-APPROACH_SHOULDER_MIN = 1150
-APPROACH_ELBOW_MIN = 1450
+APPROACH_SHOULDER_MIN = 1050
+APPROACH_ELBOW_MIN = 1350
 APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
