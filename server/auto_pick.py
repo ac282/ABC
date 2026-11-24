@@ -1137,11 +1137,11 @@ class AutoPickService:
                 # out of the frame while the arm drives forward.
                 if abs(err_x) >= abs(err_y):
                     self._message = "先对准左右"
-                    if not self._step_axis(1, max(-6.0, min(6.0, -err_x * 45.0)), 360):
+                    if not self._step_axis(1, max(-9.0, min(9.0, -err_x * 60.0)), 240):
                         x_stuck += 1
                 else:
                     self._message = "先对准上下"
-                    if not self._step_axis(4, max(-6.0, min(6.0, -err_y * 46.0)), 360):
+                    if not self._step_axis(4, max(-9.0, min(9.0, -err_y * 60.0)), 240):
                         y_stuck += 1
                 continue
             if not size_ok and area < 0.82 * target_area:
@@ -1186,7 +1186,7 @@ class AutoPickService:
                 # Gains come from a measured image Jacobian: a 4 deg base move
                 # shifts the block by 0.09 in x, so 45 deg per unit error.
                 self._message = "慢慢校准左右"
-                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0)), 320):
+                if not self._step_axis(1, max(-9.0, min(9.0, -err_x * 60.0)), 230):
                     x_stuck += 1
                 continue
             if not y_ok:
@@ -1195,11 +1195,11 @@ class AutoPickService:
                     # picture vertically too (measured -0.067 per 4 deg).  This
                     # is the "adjust the angle instead of giving up" path.
                     self._message = "腕部到限位，用大臂校准上下"
-                    if not self._step_axis(2, max(-4.0, min(4.0, -err_y * 60.0)), 380):
+                    if not self._step_axis(2, max(-7.0, min(7.0, -err_y * 75.0)), 270):
                         y_stuck += 1
                 else:
                     self._message = "慢慢校准上下"
-                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0)), 340):
+                    if not self._step_axis(4, max(-9.0, min(9.0, -err_y * 60.0)), 230):
                         y_stuck += 1
                 continue
             if area > SIZE_MAX_RATIO * target_area:
