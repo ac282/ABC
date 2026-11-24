@@ -1321,8 +1321,9 @@ class AutoPickService:
                 for channel in range(1, 6)
             ]
             items.append({"channel": 6, "pulse": target[6]})
-            self.controller.set_bus_servos(items, 500)
-            self._sleep(0.75)
+            # Gentler and slower: the gripper used to shake while lifting.
+            self.controller.set_bus_servos(items, 700)
+            self._sleep(1.0)
 
     def _freeze_and_grab(self) -> None:
         if not (getattr(self.controller, "mode", "") == "hardware" and getattr(self.controller, "link_open", False)):
@@ -1381,7 +1382,7 @@ class AutoPickService:
         # changes there.  Beyond that the factory drop stops short, ~1.4 cm per
         # 300 us of extra extension (measured: 2 cm at ~550 us).
         extension = max(0, REF_SEEK[2] - centered[1]) + max(0, REF_SEEK[3] - centered[2])
-        extra_descent = int(round(max(0.0, min(55.0, (extension - 300) * 0.085))))
+        extra_descent = int(round(max(0.0, min(60.0, (extension - 200) * 0.10))))
         # Faces vs corners.  A cube repeats every 90 deg, so fold the measured
         # angle into -45..+45; when it is out of square by more than ~15 deg,
         # roll the wrist onto the DIAGONAL and clamp two opposite corners.
