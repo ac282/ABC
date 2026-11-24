@@ -225,8 +225,11 @@ def detect_color(frame: bytes, color: str, min_fill: float = 0.28, max_area_frac
         w = -px * s + py * c
         # Trim the outermost 2 % per side: a few stray pixels would otherwise
         # inflate the marker and the solidity measure beyond the cube.
-        a0, a1 = (float(v) for v in np.percentile(u, [1.0, 99.0]))
-        b0, b1 = (float(v) for v in np.percentile(w, [1.0, 99.0]))
+        # Trim harder than before (4-96 %): the mask picks up a 2-3 px halo of
+        # anti-aliased/reflected pixels, which made the drawn box look bigger
+        # than the cube.
+        a0, a1 = (float(v) for v in np.percentile(u, [4.0, 96.0]))
+        b0, b1 = (float(v) for v in np.percentile(w, [4.0, 96.0]))
         if a1 - a0 < 3.0 or b1 - b0 < 3.0:
             a0, a1 = float(u.min()), float(u.max())
             b0, b1 = float(w.min()), float(w.max())
