@@ -88,8 +88,8 @@ SEARCH_BLOB_FILL = 0.45
 SEARCH_BLOB_SOLIDITY = 0.55
 # Approach safety: never push these joints past their working band, and give up
 # on a target that does not grow while the arm closes in.
-APPROACH_SHOULDER_MIN = 1150
-APPROACH_ELBOW_MIN = 1450
+APPROACH_SHOULDER_MIN = 1050
+APPROACH_ELBOW_MIN = 1350
 APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
@@ -1089,9 +1089,14 @@ class AutoPickService:
                 y_ok = False
             elif abs(err_y) < 0.045:
                 y_ok = True
-            if area < 0.82 * target_area or area > SIZE_MAX_RATIO * target_area:
+            # FAR blocks must be brought genuinely close before closing: the
+            # 9 cm camera-to-jaw offset means an "acceptable" area at arm's
+            # length still leaves the jaws short.  Near blocks keep 0.82.
+            ext_now = max(0, 1980 - self._pulse(2)) + max(0, 1980 - self._pulse(3))
+            need = 0.95 if ext_now > 400 else 0.82
+            if area < need * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
-            elif 0.82 * target_area <= area <= 1.75 * target_area:
+            elif need * target_area <= area <= 1.75 * target_area:
                 size_ok = True
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
