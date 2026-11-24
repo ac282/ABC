@@ -93,7 +93,7 @@ APPROACH_ELBOW_MIN = 1450
 APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
-GRIP_CLOSE_PULSE = 1800
+GRIP_CLOSE_PULSE = 1760
 # Roll the wrist (S5) so the jaws line up with the cube's faces.  Measured on
 # the block's min-area rectangle; a cube repeats every 90 deg, so the angle is
 # folded into -45..+45.  Only applies to clearly-sized, clearly-rotated cubes.
@@ -1082,15 +1082,15 @@ class AutoPickService:
                 y_ok = True
             # Require the cube to be properly CLOSE before grasping: 0.82 used
             # to accept a block that was only just within reach ("刚刚够得着").
-            if area < 0.92 * target_area or area > SIZE_MAX_RATIO * target_area:
+            if area < 0.82 * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
-            elif 0.92 * target_area <= area <= 1.55 * target_area:
+            elif 0.82 * target_area <= area <= 1.75 * target_area:
                 size_ok = True
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
             if (x_ok and y_ok and size_ok
-                    and (x_stuck >= 2 or abs(err_x) <= 0.05)
-                    and (y_stuck >= 2 or abs(err_y) <= 0.05)):
+                    and (x_stuck >= 2 or abs(err_x) <= 0.06)
+                    and (y_stuck >= 2 or abs(err_y) <= 0.06)):
                 # Three fresh frames at the same pose before closing the jaws.
                 confirmed += 1
                 if confirmed >= 3:
@@ -1427,10 +1427,7 @@ class AutoPickService:
             if index == 3:
                 # Squeeze a little harder than the factory value.
                 pose[6] = GRIP_CLOSE_PULSE
-                # Close 10 us lower than the "lower" group: the fingers then
-                # meet the cube's SIDES instead of pinching one flat face and
-                # letting it slip out.
-                pose[2] = max(500, pose[2] - 10)
+
             if index == 4:
                 # Lift in stages: one fast 800 us swing throws the block out.
                 lift_pose = dict(pose)
