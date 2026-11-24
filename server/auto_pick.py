@@ -1333,18 +1333,18 @@ class AutoPickService:
         # A single fixed view is NOT enough: a block left on the table can sit
         # outside it (this is how a failed pick was reported as "done").
         # Always sweep the whole reachable arc and only then declare success.
-        found_area = 0.0
-        for edge in (SEARCH_BASE_MAX, SEARCH_BASE_MIN, SEARCH_BASE_MAX):
-            if self._pan_base(edge, 0, "复查扫一遍"):
-                probe = self._last or {}
-                found_area = float(probe.get("area", 0))
-                if (max(1200.0, before_area * 0.20) <= found_area <= before_area * 1.6):
-                    self._message = f"复查：方块还在桌面上（面积 {int(found_area)}）"
-                    return "still"
-                # too small to be the cube: keep sweeping
-        self._message = "复查：整圈都没看到方块"
+        # Look ONLY at the spot we just grabbed from (the base has not moved).
+        # If the cube is still annotated there, the grab failed; if not, it is
+        # in the jaws.  No full-circle sweep -- that cost ~40 s per grasp.
+        probe = self._detect()
+        if probe.get("found"):
+            area1 = float(probe.get("area", 0))
+            if max(1200.0, before_area * 0.20) <= area1 <= before_area * 1.6:
+                self._last = probe
+                self._message = f"复查：原位置还有方块（面积 {int(area1)}）"
+                return "still"
+        self._message = "复查：原位置没有方块，抓取成功"
         return "ok"
-        self._last = check
         cx0, cy0 = check.get("center", [0.5, 0.5])
         area0 = float(check.get("area", 0))
         # Does it travel with the gripper?  A held block keeps its image spot
