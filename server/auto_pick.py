@@ -1091,7 +1091,7 @@ class AutoPickService:
             area = float(detection.get("area", 0))
             # Aim at the LEARNED jaw point for this apparent size: near and far
             # blocks need different image targets because of the 9 cm offset.
-            target_cx, target_cy = self._jaw_point(area)
+            target_cx, target_cy = self._jaw_point(area, self._pulse(1))
             err_x = cx - target_cx
             err_y = cy - target_cy
             if abs(err_x) > 0.06:
@@ -1234,7 +1234,7 @@ class AutoPickService:
         except Exception:
             return []
 
-    def _jaw_point(self, area: float) -> tuple:
+    def _jaw_point(self, area: float, base: float = 1500.0) -> tuple:
         rows = self._jaw_samples()
         if not rows:
             return REF_TARGET_CX, REF_TARGET_CY
@@ -1245,16 +1245,23 @@ class AutoPickService:
                 if 0.45 <= float(r.get("cx", -1)) <= 0.75 and 0.42 <= float(r.get("cy", -1)) <= 0.72]
         if not rows:
             return REF_TARGET_CX, REF_TARGET_CY
-        best = min(rows, key=lambda r: abs((float(r.get("area", 1)) or 1) - area))
-        # Never let a bad learned sample throw the aim point far off; a search
-        # that keeps aiming at a nonsense point looks like "cannot find block".
+        # The camera-to-jaw parallax depends on BOTH the distance (area) and the
+        # base angle: a cube at the left of the workspace is framed from a
+        # different angle than one dead ahead.  So pick the sample closest in
+        # (area, base) space, not area alone.
+        def cost(row):
+            area_err = abs((float(row.get("area", 1)) or 1) - area) / max(1000.0, area)
+            base_err = abs(float(row.get("base", 1500)) - float(base)) / 400.0
+            return area_err + base_err
+        best = min(rows, key=cost)
         cx = min(0.68, max(0.50, float(best.get("cx", REF_TARGET_CX))))
         cy = min(0.68, max(0.45, float(best.get("cy", REF_TARGET_CY))))
         return cx, cy
 
     def _remember_jaw_point(self, area: float, cx: float, cy: float) -> None:
         rows = self._jaw_samples()[-39:]
-        rows.append({"area": int(area), "cx": round(float(cx), 3), "cy": round(float(cy), 3)})
+        rows.append({"area": int(area), "cx": round(float(cx), 3), "cy": round(float(cy), 3),
+                     "base": int(self._pulse(1))})
         try:
             JAW_POINT_FILE.parent.mkdir(parents=True, exist_ok=True)
             JAW_POINT_FILE.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
