@@ -157,6 +157,19 @@ def detect_color(frame: bytes, color: str, min_fill: float = 0.28, max_area_frac
     if total < floor:
         return {"found": False, "color": key, "area": total}
 
+    # Morphological OPEN (erode -> dilate, 3x3) before labelling.  This is the
+    # standard cv2.morphologyEx(MORPH_OPEN) cleanup used by every OpenCV colour
+    # tracking sample: it deletes 1-2 px speckles (reflections, curtain edges)
+    # that used to wobble the box centre from frame to frame.
+    try:
+        m = mask
+        er = m & np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1)
+        di = er | np.roll(er, 1, 0) | np.roll(er, -1, 0) | np.roll(er, 1, 1) | np.roll(er, -1, 1)
+        if int(di.sum()) >= max(min_area, floor):
+            mask = di
+    except Exception:
+        pass
+
     components = _components(mask, floor)
     if not components:
         return {"found": False, "color": key, "area": total}

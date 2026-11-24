@@ -1866,6 +1866,28 @@ class AutoPickService:
                 frame, self._color,
                 min_fill=SEARCH_BLOB_FILL, max_area_fraction=0.85, min_area=SEARCH_BLOB_MIN_AREA,
             )
+        # Temporal median over the last 3 sightings: kills the 1-2 px jitter that
+        # made the alignment hunt back and forth instead of settling.
+        try:
+            hist = getattr(self, "_det_hist", None)
+            if hist is None:
+                hist = self._det_hist = []
+            if result.get("found"):
+                hist.append((float(result.get("center", [0.6, 0.55])[0]),
+                             float(result.get("center", [0.6, 0.55])[1]),
+                             float(result.get("area", 0))))
+                del hist[:-3]
+                if len(hist) >= 2 and result.get("center"):
+                    xs = sorted(h[0] for h in hist)
+                    ys = sorted(h[1] for h in hist)
+                    ar = sorted(h[2] for h in hist)
+                    mid = len(hist) // 2
+                    result["center"] = [round(xs[mid], 4), round(ys[mid], 4)]
+                    result["area"] = int(ar[mid])
+            else:
+                del hist[:]
+        except Exception:
+            pass
         self._last = result
         self._last_at = time.monotonic()
         return result
