@@ -199,10 +199,13 @@ def summary(state: dict) -> str:
     mirrors = connection.get("mirrors") or []
     mirror_ports = ",".join(str(m.get("port")) for m in mirrors if m.get("isOpen"))
     pulses = (state.get("busServos") or {}).get("pulses") or []
-    count = connected_arm_count(state)
+    # Do NOT report a mirror-based "N台" count: this deployment runs arm 1 and
+    # arm 2 as two independent services (8765 / 8766), so the count is always 1
+    # and the assistant kept telling the user "只连上一台".  Report the current
+    # arm only; the prepare/select tools state each arm separately.
     return (
-        f"实际连接机械臂={count}台 port={connection.get('port')} "
-        f"mirrors={mirror_ports or '-'} drive={safety.get('driveEnabled')} "
+        f"当前机械臂端口={connection.get('port')} "
+        f"drive={safety.get('driveEnabled')} "
         f"physical={safety.get('physicalOutput')} pulses={pulses}"
     )
 
