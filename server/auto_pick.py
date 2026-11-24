@@ -94,6 +94,12 @@ APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
 GRIP_CLOSE_PULSE = 1760
+# Face-on cube -> grip the two faces (verified).  A cube standing at an angle
+# slips when pinched by one face, so roll the wrist onto its DIAGONAL and clamp
+# two opposite corners instead.  Either diagonal is equivalent, so the sign of
+# the roll does not matter.
+GRASP_CORNER_MODE = True
+GRASP_CORNER_THRESHOLD_DEG = 15.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
@@ -1370,6 +1376,17 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
+        # Corner mode: only for a cube that is NOT square-on.
+        roll_offset = 0
+        rel_angle = 0.0
+        if GRASP_CORNER_MODE and self._last:
+            rel_angle = float(self._last.get("angle", 0.0)) % 90.0
+            if rel_angle > 45.0:
+                rel_angle -= 90.0
+            if abs(rel_angle) > GRASP_CORNER_THRESHOLD_DEG:
+                # rotate onto the nearest diagonal of the cube
+                roll_offset = int(round((rel_angle - 45.0 * (1.0 if rel_angle >= 0 else -1.0)) * 7.4))
+                roll_offset = max(-300, min(300, roll_offset))
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
@@ -1384,6 +1401,8 @@ class AutoPickService:
                 # descent so the jaws go around the cube instead of its corner.
                 pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
+                if roll_offset:
+                    pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
                 # Squeeze a little harder than the factory value.
                 pose[6] = GRIP_CLOSE_PULSE
@@ -1398,6 +1417,26 @@ class AutoPickService:
                 # before group 6 closes.
                 self.controller.set_bus_servo(6, 1200, 400)
                 self._sleep(3.0)
+                # Rolling the wrist swings the jaws around its axis, so the cube
+                # drifts off centre; re-aim or only ONE corner ends up between
+                # the fingers.
+                if roll_offset:
+                    for _ in range(4):
+                        probe = self._detect()
+                        if not probe.get("found"):
+                            break
+                        px, py = probe.get("center", [0.60, 0.55])
+                        dx, dy = px - 0.60, py - 0.55
+                        if abs(dx) <= 0.04 and abs(dy) <= 0.04:
+                            break
+                        if abs(dx) > 0.03:
+                            self._step_axis(1, max(-4.0, min(4.0, -dx * 40.0)), 340)
+                        probe = self._detect()
+                        if not probe.get("found"):
+                            break
+                        px, py = probe.get("center", [px, py])
+                        if abs(py - 0.55) > 0.03:
+                            self._step_axis(4, max(-4.0, min(4.0, -(py - 0.55) * 40.0)), 340)
             elif index == 3:
                 # Let the jaws settle, then prove the block came along before
                 # the big lift -- this is what used to report "done" over an
