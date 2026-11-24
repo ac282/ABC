@@ -50,7 +50,7 @@ REF_DENSITY_MIN = 0.45
 REF_STABLE_FRAMES = 5
 # The camera is mounted right of the jaws.  The jaws sit around the block
 # when the block centre is slightly right of the image centre.
-REF_TARGET_CX = 0.63
+REF_TARGET_CX = 0.66
 REF_TARGET_CY = 0.55
 REF_CENTER_TOL = 0.04
 
@@ -94,6 +94,14 @@ APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
 GRIP_CLOSE_PULSE = 1760
+# Blocks are often placed at an angle.  The detection already measures the
+# cube's orientation (min-area rectangle), so roll the wrist (S5) to line the
+# jaws up with the cube's faces before closing.  Set the gain to 0 to disable,
+# or flip the sign if the jaws turn the wrong way.
+GRASP_ROLL_GAIN = 0.9
+GRASP_ROLL_SIGN = 1.0
+GRASP_ROLL_MAX_DEG = 22.0
+GRASP_ROLL_DEADBAND_DEG = 8.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
@@ -1385,6 +1393,16 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
+        # How far is the cube rotated from square-on?  A cube looks the same every
+        # 90 degrees, so fold the measured angle into -45..+45.
+        block_angle = float(self._last.get("angle", 0.0)) if self._last else 0.0
+        rel = block_angle % 90.0
+        if rel > 45.0:
+            rel -= 90.0
+        roll_offset = 0
+        if GRASP_ROLL_GAIN > 0 and abs(rel) > GRASP_ROLL_DEADBAND_DEG:
+            deg = max(-GRASP_ROLL_MAX_DEG, min(GRASP_ROLL_MAX_DEG, rel * GRASP_ROLL_GAIN))
+            roll_offset = int(round(deg * 7.4 * GRASP_ROLL_SIGN))
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
@@ -1399,6 +1417,9 @@ class AutoPickService:
                 # descent so the jaws go around the cube instead of its corner.
                 pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
+                # Rotate the jaws onto the cube's faces (wrist roll, S5).
+                if roll_offset:
+                    pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
                 # Squeeze a little harder than the factory value.
                 pose[6] = GRIP_CLOSE_PULSE
