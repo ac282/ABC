@@ -280,7 +280,20 @@ def build_server() -> WebSocketTunnelMCP:
                     done.append(f"2号机 {second} 连接失败：{exc}")
             elif second:
                 done.append(f"2号机服务未启动（8766），仅 1 号机就绪")
-            return "，".join(done) + "。" + summary(state)
+            # Report each arm separately: the old summary() counted mirrors and
+            # announced "只连接了 1 台" even when both arms were up.
+            extra = []
+            if second and await arm2_online():
+                try:
+                    st2 = await arm2_request("GET", "/api/state")
+                    conn2 = st2.get("connection") or {}
+                    ok2 = bool(conn2.get("open")) and bool((st2.get("safety") or {}).get("physicalOutput"))
+                    extra.append(f"2号机 {'已连接' if ok2 else '未连接'}")
+                except Exception:
+                    extra.append("2号机 状态读取失败")
+            if extra:
+                done.append("；".join(extra))
+            return "，".join(done) + "。两台可以分别用「控制一号机」「控制二号机」切换。"
         except Exception as exc:
             return f"准备机械臂失败：{exc}"
 
