@@ -1401,6 +1401,12 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
+        # Measured from the operator's photo of a far failure: the fingertips
+        # stop ~10 cm ABOVE the cube, i.e. the shoulder needs roughly 120 us
+        # more travel.  Near blocks keep the verified 0 (and the 1150 floor).
+        far_grasp = before_area < 0.90 * 32554.0
+        far_extra = 120 if far_grasp else 0
+        grasp_shoulder_floor = 1000 if far_grasp else 1150
         # Corner mode: only for a cube that is NOT square-on.
         roll_offset = 0
         rel_angle = 0.0
@@ -1420,13 +1426,15 @@ class AutoPickService:
             for channel in range(1, 6):
                 delta = group[channel] - REF_SEEK[channel]
                 low, high = GRASP_LIMITS.get(channel, (500, 2500))
+                if channel == 2:
+                    low = grasp_shoulder_floor
                 pose[channel] = max(low, min(high, centered[channel - 1] + delta))
             pose[6] = group[6]
             # Before closing, retract a tiny amount toward the block centre.
             if index in (2, 3):
                 # A little more depth at the moment of closing, plus the extra
                 # descent so the jaws go around the cube instead of its corner.
-                pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - getattr(self, "_grasp_depth_offset", 0))
+                pose[2] = max(grasp_shoulder_floor, pose[2] - 12 - far_extra - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
                 if roll_offset:
                     pose[5] = max(700, min(2300, pose[5] + roll_offset))
