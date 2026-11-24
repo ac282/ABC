@@ -1470,6 +1470,30 @@ class AutoPickService:
         self._message = "看到方块，开始慢慢对准"
         self._sleep(0.3)
         if not self._approach_and_center():
+            # The alignment drifted off the cube.  Do NOT give up and do NOT
+            # start a full lap yet: sweep the base a few degrees either side
+            # first, because a block that slipped out of frame is almost always
+            # right next to where it was (5 quick probes instead of 30 s).
+            if getattr(self, "_approach_failure", "lost") == "lost":
+                origin = self._pulse(1)
+                self._message = "对准漂了，先在附近找回来"
+                refound = False
+                for offset_deg in (6, -6, 12, -12, 18):
+                    try:
+                        self._base_slow_step(int(origin + offset_deg * 7.4))
+                        self._sleep(0.12)
+                        probe = self._detect()
+                    except Exception:
+                        break
+                    if self._color_ok(probe) and float(probe.get("area", 0)) >= SEARCH_BLOB_AREA:
+                        self._last = probe
+                        self._message = "附近找到了，重新对准"
+                        if self._approach_and_center():
+                            refound = True
+                            break
+                        origin = self._pulse(1)
+                if refound:
+                    return self._freeze_and_grab(home=False)
             # Lost it or it is out of reach: resume the slow sweep from here.
             # Only an unreachable/wrong target gets a holdoff -- a block that
             # merely slipped out of frame must be re-acquired immediately,
