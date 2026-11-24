@@ -1409,7 +1409,7 @@ class AutoPickService:
             self.controller.set_bus_servos(items, 500)
             self._sleep(0.75)
 
-    def _freeze_and_grab(self) -> None:
+    def _freeze_and_grab(self, home: bool = True) -> None:
         if not (getattr(self.controller, "mode", "") == "hardware" and getattr(self.controller, "link_open", False)):
             raise AutoPickError("机械臂未连接实机")
         # Every pick starts from the SAME home pose.  Starting from wherever the
@@ -1417,7 +1417,7 @@ class AutoPickService:
         # learned aim point meaningless).
         self._state = "homing"
         self._message = "回到起始姿态"
-        home = [
+        home_pose = [
             {"channel": 1, "pulse": 1500},
             {"channel": 2, "pulse": 1500},
             {"channel": 3, "pulse": 1980},
@@ -1425,8 +1425,9 @@ class AutoPickService:
             {"channel": 5, "pulse": 1500},
             {"channel": 6, "pulse": 1150},
         ]
-        self.controller.set_bus_servos(home, 1600)
-        self._sleep(2.0)
+        if home:
+            self.controller.set_bus_servos(home_pose, 1600)
+            self._sleep(2.0)
         # Flow: if a block is already framed, use it; otherwise pan the base
         # slowly (forearm bands between passes) until the colour appears.  As
         # soon as it is seen -- at any size -- the approach loop aims at it and
@@ -1636,8 +1637,11 @@ class AutoPickService:
                 self._message = "多次重抓仍抓空，请把方块摆正或检查夹爪"
                 raise AutoPickError(self._message)
             reason = "方块被推开了" if result == "moved" else "方块还在原位"
-            self._message = f"{reason}，重新校准对准再抓（第{self._retry_depth}次）"
-            return self._freeze_and_grab()
+            # Retry IN PLACE -- no homing, no re-search from scratch.  The arm is
+            # already standing over the cube; just re-aim with the next angle.
+            self._message = (f"{reason}：推测角度偏差，换到 "
+                             f"{getattr(self, '_grasp_roll_override', 0)}° 再试（第{self._retry_depth}次）")
+            return self._freeze_and_grab(home=False)
         # Recheck passed: learn where the cube sat for this distance, so the
         # next grasp of a similar distance aims straight at that point.
         try:
