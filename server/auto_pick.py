@@ -1381,16 +1381,14 @@ class AutoPickService:
         # ONE-SIDED depth adaptation: a block at the calibrated distance (or
         # nearer) keeps the known-good depth, and only blocks that are FARTHER
         # get extra travel -- the far case stops about 2 cm high otherwise.
-        nominal = 32554.0
-        if before_area > 0 and before_area < nominal:
-            # Geometry, not a guess: apparent area falls with the square of the
-            # distance, so d/d0 = sqrt(A0/A).  The jaws must travel further down
-            # in proportion to (d/d0 - 1): 2 cm of extra drop at 1.276x distance
-            # is 4.6 deg (34 us), hence ~120 us per unit of distance ratio.
-            distance_ratio = (nominal / max(1500.0, before_area)) ** 0.5 - 1.0
-            extra_descent = int(round(max(0.0, min(45.0, distance_ratio * 120.0))))
-        else:
-            extra_descent = 0
+        # The apparent area is NOT a distance signal at grasp time: the approach
+        # drives the arm until the area matches the window, so a far cube and a
+        # near one look the same.  What really differs is the ARM EXTENSION.
+        # The factory drop was tuned at the seek pose; every microsecond the
+        # shoulder/elbow are extended beyond it needs extra travel (about 2 cm
+        # for 550 us of extension = 0.06 us per us).
+        extension = max(0, REF_SEEK[2] - centered[1]) + max(0, REF_SEEK[3] - centered[2])
+        extra_descent = int(round(max(0.0, min(45.0, extension * 0.06))))
         # Wrist roll to match the cube's orientation.
         roll_offset = 0
         if GRASP_ROLL_GAIN > 0 and before_area >= GRASP_ROLL_MIN_AREA and self._last:
