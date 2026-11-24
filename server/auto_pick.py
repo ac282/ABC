@@ -1399,6 +1399,10 @@ class AutoPickService:
         nominal = 32554.0
         ratio = max(0.55, min(1.8, nominal / max(1500.0, before_area)))
         extra_descent = int(round(GRASP_EXTRA_DESCENT_US * ratio))
+        # Same distance signal drives the GRASP ANGLE: a cube close to the
+        # camera needs less wrist pitch and less forward travel, a distant one
+        # needs more.  1.0 = the calibrated distance.
+        dist_scale = max(0.75, min(1.40, nominal / max(1500.0, before_area)))
         # How far is the cube rotated from square-on?  A cube looks the same every
         # 90 degrees, so fold the measured angle into -45..+45.
         block_angle = float(self._last.get("angle", 0.0)) if self._last else 0.0
@@ -1414,6 +1418,9 @@ class AutoPickService:
             pose = {}
             for channel in range(1, 6):
                 delta = group[channel] - REF_SEEK[channel]
+                if channel == 4:
+                    # Wrist pitch scales with distance (angle adaptation).
+                    delta = delta * dist_scale
                 low, high = GRASP_LIMITS.get(channel, (500, 2500))
                 pose[channel] = max(low, min(high, centered[channel - 1] + delta))
             pose[6] = group[6]
