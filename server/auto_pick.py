@@ -97,7 +97,9 @@ GRIP_CLOSE_PULSE = 1760
 # Square-on cube -> grip the FACES (no roll).  A cube placed at an angle is
 # gripped by two opposite CORNERS instead: rotate the wrist to the cube's
 # diagonal.  Either diagonal works, so the sign of the roll is not critical.
-GRASP_CORNER_MODE = True
+# Corner grip is OFF: clamping two opposite corners is unstable on this gripper
+# and shoots the cube out ("弹开").  Faces only, which is the verified path.
+GRASP_CORNER_MODE = False
 GRASP_CORNER_THRESHOLD_DEG = 15.0
 GRASP_ROLL_MAX_DEG = 32.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
