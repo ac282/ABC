@@ -97,7 +97,7 @@ GRIP_CLOSE_PULSE = 1760
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
-GRASP_EXTRA_DESCENT_US = 45
+GRASP_EXTRA_DESCENT_US = 0
 # The jaws used to land slightly BEHIND the cube and push it forward on the way
 # down.  A small forward nudge before the descent puts them over the cube.
 GRASP_FORWARD_NUDGE_US = 30
@@ -1176,10 +1176,8 @@ class AutoPickService:
         if final.get("found"):
             fx, fy = final.get("center", [0.5, 0.5])
             farea = float(final.get("area", 0))
-            # Accept a looser window instead of failing out: the jaws now sweep
-            # in, so "roughly centred" is enough to attempt a grab.
-            if (abs(fx - target_cx) <= 0.14 and abs(fy - target_cy) <= 0.14
-                    and farea >= 0.35 * target_area):
+            if (abs(fx - target_cx) <= 0.075 and abs(fy - target_cy) <= 0.075
+                    and farea >= 0.55 * target_area):
                 self._last = final
                 self._message = "已对准，就地抓取"
                 return True
