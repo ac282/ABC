@@ -88,8 +88,8 @@ SEARCH_BLOB_FILL = 0.45
 SEARCH_BLOB_SOLIDITY = 0.55
 # Approach safety: never push these joints past their working band, and give up
 # on a target that does not grow while the arm closes in.
-APPROACH_SHOULDER_MIN = 1050
-APPROACH_ELBOW_MIN = 1350
+APPROACH_SHOULDER_MIN = 1150
+APPROACH_ELBOW_MIN = 1450
 APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
@@ -1456,34 +1456,12 @@ class AutoPickService:
                         if abs(py - 0.55) > 0.03:
                             self._step_axis(4, max(-4.0, min(4.0, -(py - 0.55) * 40.0)), 340)
             elif index == 3:
-                # Try the best grasp ANGLE, verify, and if it did not take,
-                # reopen and try the next candidate (faces -> diagonal).  This
-                # is the "keep adjusting until it holds" loop.
+                # Let the jaws settle, then prove the block came along before
+                # the big lift -- this is what used to report "done" over an
+                # empty gripper.
                 self._sleep(0.9)
                 if not self._confirm_grip():
-                    self._message = "夹爪没夹住，换个角度再试"
-                    try:
-                        base5 = self._pulse(5)
-                        candidates = []
-                        if roll_offset:
-                            candidates.append(0)          # opposite: grip faces
-                        else:
-                            candidates.append(int(round(34.0 * 7.4)))   # try diagonal
-                        for cand in candidates:
-                            self.controller.set_bus_servo(6, 1200, 400)
-                            self._sleep(0.4)
-                            if cand:
-                                self.controller.set_bus_servo(5, max(700, min(2300, base5 + cand)), 500)
-                                self._sleep(0.7)
-                            self.controller.set_bus_servo(6, GRIP_CLOSE_PULSE, 800)
-                            self._sleep(1.0)
-                            if self._confirm_grip():
-                                self._message = "换角度后夹住了"
-                                break
-                        else:
-                            self._message = "换了角度仍没夹住，进入复查"
-                    except Exception:
-                        pass
+                    self._message = "夹爪没夹住，准备复查后重抓"
         # Go back and look at the spot we just grabbed from.  "ok" means the
         # block left the table, "still" means it never moved (jaws closed on
         # air) and "moved" means the first attempt shoved it somewhere else.
