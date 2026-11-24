@@ -68,9 +68,9 @@ SEARCH_BASE_HALF_US = 300
 # the whole room and is what used to look like "random searching".
 SEARCH_BASE_HALF_US_MAX = 480
 SEARCH_BASE_GROW_US = 60
-SEARCH_BASE_STEP_DEG = 10.0
-SEARCH_BASE_STEP_MS = 150
-SEARCH_BASE_SETTLE = 0.09
+SEARCH_BASE_STEP_DEG = 6.0
+SEARCH_BASE_STEP_MS = 200
+SEARCH_BASE_SETTLE = 0.15
 SEARCH_BASE_MAX_STEPS = 240
 # Forearm only, and only between full left/right passes.
 SEARCH_FOREARM_CHANNEL = 3
@@ -131,14 +131,13 @@ COLOR_ALIASES = {
     "yellow": "yellow", "黄": "yellow", "黄色": "yellow",
     "auto": "auto", "any": "auto", "自动": "auto",
 }
-DATA_DIR = Path(os.environ.get("AXIS_DATA_DIR") or (Path(__file__).resolve().parents[1] / "data"))
-TARGET_FILE = DATA_DIR / "auto_target.json"
-MARK_FILE = DATA_DIR / "auto_mark.json"
+TARGET_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_target.json"
+MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
 # Learned jaw point: every SUCCESSFUL grasp stores where the cube sat in the
 # frame at the moment of closing plus its apparent area.  The camera-to-jaw
 # offset projects differently near vs far, so one sample per distance is kept
 # and the closest one is used as the aim point (replaces hard-coded 0.60/0.55).
-JAW_POINT_FILE = DATA_DIR / "jaw_point.json"
+JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
 # Defaults; a one-point calibration replaces them with the image position of
@@ -1137,11 +1136,11 @@ class AutoPickService:
                 # out of the frame while the arm drives forward.
                 if abs(err_x) >= abs(err_y):
                     self._message = "先对准左右"
-                    if not self._step_axis(1, max(-9.0, min(9.0, -err_x * 60.0)), 240):
+                    if not self._step_axis(1, max(-6.0, min(6.0, -err_x * 45.0)), 360):
                         x_stuck += 1
                 else:
                     self._message = "先对准上下"
-                    if not self._step_axis(4, max(-9.0, min(9.0, -err_y * 60.0)), 240):
+                    if not self._step_axis(4, max(-6.0, min(6.0, -err_y * 46.0)), 360):
                         y_stuck += 1
                 continue
             if not size_ok and area < 0.82 * target_area:
@@ -1186,7 +1185,7 @@ class AutoPickService:
                 # Gains come from a measured image Jacobian: a 4 deg base move
                 # shifts the block by 0.09 in x, so 45 deg per unit error.
                 self._message = "慢慢校准左右"
-                if not self._step_axis(1, max(-9.0, min(9.0, -err_x * 60.0)), 230):
+                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0)), 320):
                     x_stuck += 1
                 continue
             if not y_ok:
@@ -1195,11 +1194,11 @@ class AutoPickService:
                     # picture vertically too (measured -0.067 per 4 deg).  This
                     # is the "adjust the angle instead of giving up" path.
                     self._message = "腕部到限位，用大臂校准上下"
-                    if not self._step_axis(2, max(-7.0, min(7.0, -err_y * 75.0)), 270):
+                    if not self._step_axis(2, max(-4.0, min(4.0, -err_y * 60.0)), 380):
                         y_stuck += 1
                 else:
                     self._message = "慢慢校准上下"
-                    if not self._step_axis(4, max(-9.0, min(9.0, -err_y * 60.0)), 230):
+                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0)), 340):
                         y_stuck += 1
                 continue
             if area > SIZE_MAX_RATIO * target_area:
@@ -1427,8 +1426,8 @@ class AutoPickService:
             {"channel": 6, "pulse": 1150},
         ]
         if home:
-            self.controller.set_bus_servos(home_pose, 1400)
-            self._sleep(1.2)
+            self.controller.set_bus_servos(home_pose, 1600)
+            self._sleep(2.0)
         # Flow: if a block is already framed, use it; otherwise pan the base
         # slowly (forearm bands between passes) until the colour appears.  As
         # soon as it is seen -- at any size -- the approach loop aims at it and
@@ -1486,11 +1485,8 @@ class AutoPickService:
         # ordinary near grasp (area ~0.85-0.95) is misread as "far" and gets the
         # deep descent, which props the arm up on the table.
         far_grasp = before_area < 0.70 * 32554.0
-        # Reduced from 120/1000: the jaws were hitting the TABLE at the end of
-        # the descent.  Still deeper than the near case, but with a floor that
-        # keeps ~1 cm of clearance.
-        far_extra = 95 if far_grasp else 0
-        grasp_shoulder_floor = 1060 if far_grasp else 1150
+        far_extra = 120 if far_grasp else 0
+        grasp_shoulder_floor = 1000 if far_grasp else 1150
         # The second photo shows the height is now right but the jaws stop
         # ~5 cm BEHIND the cube.  A far-only forward translation fixes that:
         # shoulder forward, elbow back by the matching amount so the height
@@ -1561,7 +1557,7 @@ class AutoPickService:
                 # Group 5 has lowered and opened the jaws.  Hold open for 3 s
                 # before group 6 closes.
                 self.controller.set_bus_servo(6, 1200, 400)
-                self._sleep(1.4)
+                self._sleep(3.0)
                 # Rolling the wrist swings the jaws around its axis, so the cube
                 # drifts off centre; re-aim or only ONE corner ends up between
                 # the fingers.
