@@ -1456,12 +1456,34 @@ class AutoPickService:
                         if abs(py - 0.55) > 0.03:
                             self._step_axis(4, max(-4.0, min(4.0, -(py - 0.55) * 40.0)), 340)
             elif index == 3:
-                # Let the jaws settle, then prove the block came along before
-                # the big lift -- this is what used to report "done" over an
-                # empty gripper.
+                # Try the best grasp ANGLE, verify, and if it did not take,
+                # reopen and try the next candidate (faces -> diagonal).  This
+                # is the "keep adjusting until it holds" loop.
                 self._sleep(0.9)
                 if not self._confirm_grip():
-                    self._message = "夹爪没夹住，准备复查后重抓"
+                    self._message = "夹爪没夹住，换个角度再试"
+                    try:
+                        base5 = self._pulse(5)
+                        candidates = []
+                        if roll_offset:
+                            candidates.append(0)          # opposite: grip faces
+                        else:
+                            candidates.append(int(round(34.0 * 7.4)))   # try diagonal
+                        for cand in candidates:
+                            self.controller.set_bus_servo(6, 1200, 400)
+                            self._sleep(0.4)
+                            if cand:
+                                self.controller.set_bus_servo(5, max(700, min(2300, base5 + cand)), 500)
+                                self._sleep(0.7)
+                            self.controller.set_bus_servo(6, GRIP_CLOSE_PULSE, 800)
+                            self._sleep(1.0)
+                            if self._confirm_grip():
+                                self._message = "换角度后夹住了"
+                                break
+                        else:
+                            self._message = "换了角度仍没夹住，进入复查"
+                    except Exception:
+                        pass
         # Go back and look at the spot we just grabbed from.  "ok" means the
         # block left the table, "still" means it never moved (jaws closed on
         # air) and "moved" means the first attempt shoved it somewhere else.
