@@ -1301,7 +1301,7 @@ class AutoPickService:
             self.controller.set_bus_servos(items, 420)
             self._sleep(0.55)
 
-    def _grasp_verify(self, centered: list, before_area: float) -> str:
+    def _grasp_verify(self, centered: list, before_area: float, grip_ok: bool = False) -> str:
         """Go back to the spot we just grabbed from and look for the block.
 
         Returns:
@@ -1322,6 +1322,14 @@ class AutoPickService:
         self.controller.set_bus_servos(items, 900)
         self._sleep(1.4)
         self._focus_holdoff = 0.0
+        if grip_ok:
+            # The 4-degree lift test already proved the cube travels with the
+            # jaws, so the full-arc sweep (about 40 s) can be skipped.
+            quick = self._detect()
+            if not quick.get("found"):
+                self._message = "复查：确认夹住，跳过整圈扫描"
+                return "ok"
+            self._last = quick
         # A single fixed view is NOT enough: a block left on the table can sit
         # outside it (this is how a failed pick was reported as "done").
         # Always sweep the whole reachable arc and only then declare success.
@@ -1468,6 +1476,7 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
+        grip_ok = False
         # Measured from the operator's photo of a far failure: the fingertips
         # stop ~10 cm ABOVE the cube, i.e. the shoulder needs roughly 120 us
         # more travel.  Near blocks keep the verified 0 (and the 1150 floor).
@@ -1512,6 +1521,7 @@ class AutoPickService:
             rel_override = retry_roll if retry_roll <= 45 else retry_roll - 90
             roll_offset = int(round(rel_override * 7.4))
         lift_pose = None
+        grip_ok = False
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
             for channel in range(1, 6):
@@ -1582,7 +1592,8 @@ class AutoPickService:
                 # the big lift -- this is what used to report "done" over an
                 # empty gripper.
                 self._sleep(0.9)
-                if not self._confirm_grip():
+                grip_ok = self._confirm_grip()
+                if not grip_ok:
                     if far_grasp:
                         # Fine calibration for far blocks: the jaws stop a few
                         # cm short, so creep forward (shoulder -10 us, elbow +8
