@@ -1486,8 +1486,11 @@ class AutoPickService:
         # ordinary near grasp (area ~0.85-0.95) is misread as "far" and gets the
         # deep descent, which props the arm up on the table.
         far_grasp = before_area < 0.70 * 32554.0
-        far_extra = 120 if far_grasp else 0
-        grasp_shoulder_floor = 1000 if far_grasp else 1150
+        # Reduced from 120/1000: the jaws were hitting the TABLE at the end of
+        # the descent.  Still deeper than the near case, but with a floor that
+        # keeps ~1 cm of clearance.
+        far_extra = 95 if far_grasp else 0
+        grasp_shoulder_floor = 1060 if far_grasp else 1150
         # The second photo shows the height is now right but the jaws stop
         # ~5 cm BEHIND the cube.  A far-only forward translation fixes that:
         # shoulder forward, elbow back by the matching amount so the height
