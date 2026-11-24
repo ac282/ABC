@@ -97,7 +97,7 @@ GRIP_CLOSE_PULSE = 1760
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
-GRASP_EXTRA_DESCENT_US = 15
+GRASP_EXTRA_DESCENT_US = 45
 # The jaws used to land slightly BEHIND the cube and push it forward on the way
 # down.  A small forward nudge before the descent puts them over the cube.
 GRASP_FORWARD_NUDGE_US = 30
@@ -1364,18 +1364,6 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
-        # Small forward nudge: the jaws sit a centimetre or two behind the cube
-        # at the aligned pose, which is what pushed blocks forward.
-        nudge_shoulder = self._pulse_for(2, -GRASP_FORWARD_NUDGE_US / 7.4)
-        nudge_elbow = self._pulse_for(3, GRASP_FORWARD_BALANCE_US / 7.4)
-        if nudge_shoulder != centered[1] or nudge_elbow != centered[2]:
-            self.controller.set_bus_servos([
-                {"channel": 2, "pulse": nudge_shoulder},
-                {"channel": 3, "pulse": nudge_elbow},
-            ], 480)
-            self._sleep(0.8)
-            centered[1] = nudge_shoulder
-            centered[2] = nudge_elbow
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
@@ -1393,21 +1381,6 @@ class AutoPickService:
             if index == 3:
                 # Squeeze a little harder than the factory value.
                 pose[6] = GRIP_CLOSE_PULSE
-                # Sweep-and-close: the jaws creep forward WHILE they close, so a
-                # centimetre of fore/aft error still sweeps the cube in instead
-                # of landing on its edge.
-                # Grasp ANGLE matters as much as the position: the fingers hang
-                # slightly back, so the tips stopped one body-width short.  Pitch
-                # the wrist forward while sweeping in, and close during the move.
-                self.controller.set_bus_servos([
-                    {"channel": 2, "pulse": max(APPROACH_SHOULDER_MIN, pose[2] - 62)},
-                    {"channel": 3, "pulse": pose[3] + 48},
-                    {"channel": 4, "pulse": min(GRASP_LIMITS[4][1], pose[4] + 18)},
-                    {"channel": 6, "pulse": GRIP_CLOSE_PULSE},
-                ], 1000)
-                self._sleep(1.3)
-                self._confirm_grip()
-                continue
             if index == 4:
                 # Lift in stages: one fast 800 us swing throws the block out.
                 lift_pose = dict(pose)
