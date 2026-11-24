@@ -406,6 +406,7 @@ class AutoPickService:
             self._camera_misses = 0
             self._focus_holdoff = 0.0
             self._retry_depth = 0
+            self._grasp_roll_override = 0
             self._cancel.clear()
             self._state = "running"
             self._message = f"自动寻找{self._color}物体"
@@ -1437,6 +1438,13 @@ class AutoPickService:
                 # rotate onto the nearest diagonal of the cube
                 roll_offset = int(round((rel_angle - 45.0 * (1.0 if rel_angle >= 0 else -1.0)) * 7.4))
                 roll_offset = max(-300, min(300, roll_offset))
+        # Every failed attempt rotates the grasp angle a little further
+        # (0 -> 15 -> 30 -> 45 -> 60 -> 75 deg) so a block that slipped at one
+        # angle gets tried at another before the arm gives up on that spot.
+        retry_roll = getattr(self, "_grasp_roll_override", 0)
+        if retry_roll:
+            rel_override = retry_roll if retry_roll <= 45 else retry_roll - 90
+            roll_offset = int(round(rel_override * 7.4))
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
@@ -1540,6 +1548,8 @@ class AutoPickService:
             # grasp again, a little deeper each time.
             self._retry_depth = getattr(self, "_retry_depth", 0) + 1
             self._grasp_depth_offset = min(100, getattr(self, "_grasp_depth_offset", 0) + 20)
+            # ... and it also rotates the grasp angle for the next attempt.
+            self._grasp_roll_override = (getattr(self, "_grasp_roll_override", 0) + 15) % 90
             if self._retry_depth > 5:
                 self._state = "error"
                 self._message = "多次重抓仍抓空，请把方块摆正或检查夹爪"
@@ -1547,7 +1557,8 @@ class AutoPickService:
             reason = "方块被推开了" if result == "moved" else "方块还在原位"
             self._message = f"{reason}，重新校准对准再抓（第{self._retry_depth}次）"
             return self._freeze_and_grab()
-        # Recheck passed: back up to the carry pose with the block.
+        # Recheck passed: reset the learned tweaks and carry the block.
+        self._grasp_roll_override = 0
         self._lift_in_stages(lift_pose)
         self._state = "done"
         self._message = "抓取成功（已回到抓取点复查，方块不在原位）"
