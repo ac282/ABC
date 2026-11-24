@@ -94,6 +94,12 @@ APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
 GRIP_CLOSE_PULSE = 1760
+# Square-on cube -> grip the FACES (no roll).  A cube placed at an angle is
+# gripped by two opposite CORNERS instead: rotate the wrist to the cube's
+# diagonal.  Either diagonal works, so the sign of the roll is not critical.
+GRASP_CORNER_MODE = True
+GRASP_CORNER_THRESHOLD_DEG = 15.0
+GRASP_ROLL_MAX_DEG = 32.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
@@ -1376,6 +1382,18 @@ class AutoPickService:
         # 300 us of extra extension (measured: 2 cm at ~550 us).
         extension = max(0, REF_SEEK[2] - centered[1]) + max(0, REF_SEEK[3] - centered[2])
         extra_descent = int(round(max(0.0, min(55.0, (extension - 300) * 0.085))))
+        # Faces vs corners.  A cube repeats every 90 deg, so fold the measured
+        # angle into -45..+45; when it is out of square by more than ~15 deg,
+        # roll the wrist onto the DIAGONAL and clamp two opposite corners.
+        roll_offset = 0
+        if GRASP_CORNER_MODE and self._last:
+            rel = float(self._last.get("angle", 0.0)) % 90.0
+            if rel > 45.0:
+                rel -= 90.0
+            if abs(rel) > GRASP_CORNER_THRESHOLD_DEG:
+                target = rel - (45.0 if rel > 0 else -45.0)
+                target = max(-GRASP_ROLL_MAX_DEG, min(GRASP_ROLL_MAX_DEG, target))
+                roll_offset = int(round(target * 7.4))
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
@@ -1390,6 +1408,8 @@ class AutoPickService:
                 # descent so the jaws go around the cube instead of its corner.
                 pose[2] = max(500, pose[2] - 12 - extra_descent - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
+                if roll_offset:
+                    pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
                 # Squeeze a little harder than the factory value.
                 pose[6] = GRIP_CLOSE_PULSE
