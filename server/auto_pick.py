@@ -50,7 +50,7 @@ REF_DENSITY_MIN = 0.45
 REF_STABLE_FRAMES = 5
 # The camera is mounted right of the jaws.  The jaws sit around the block
 # when the block centre is slightly right of the image centre.
-REF_TARGET_CX = 0.66
+REF_TARGET_CX = 0.60
 REF_TARGET_CY = 0.55
 REF_CENTER_TOL = 0.04
 
@@ -94,20 +94,10 @@ APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
 GRIP_CLOSE_PULSE = 1760
-# Blocks are often placed at an angle.  The detection already measures the
-# cube's orientation (min-area rectangle), so roll the wrist (S5) to line the
-# jaws up with the cube's faces before closing.  Set the gain to 0 to disable,
-# or flip the sign if the jaws turn the wrong way.
-GRASP_ROLL_GAIN = 0.0
-GRASP_ROLL_SIGN = 1.0
-GRASP_ROLL_MAX_DEG = 22.0
-GRASP_ROLL_DEADBAND_DEG = 8.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
-# The jaws were closing ABOVE the cube: the factory lower step stops short of
-# the body.  25 us is about 1.5 cm more travel before the close.
-GRASP_EXTRA_DESCENT_US = 20
+GRASP_EXTRA_DESCENT_US = 0
 # The jaws used to land slightly BEHIND the cube and push it forward on the way
 # down.  A small forward nudge before the descent puts them over the cube.
 GRASP_FORWARD_NUDGE_US = 30
@@ -1069,28 +1059,23 @@ class AutoPickService:
             area = float(detection.get("area", 0))
             err_x = cx - target_cx
             err_y = cy - target_cy
-            # Tighter dead band than before (was 0.045/0.06): a 0.05 error is
-            # ~32 px, which used to put the jaws on the cube's edge.
-            if abs(err_x) > 0.055:
+            if abs(err_x) > 0.06:
                 x_ok = False
-            elif abs(err_x) < 0.035:
+            elif abs(err_x) < 0.045:
                 x_ok = True
-            if abs(err_y) > 0.055:
+            if abs(err_y) > 0.06:
                 y_ok = False
-            elif abs(err_y) < 0.035:
+            elif abs(err_y) < 0.045:
                 y_ok = True
-            # Distance has to be right too: too far and the jaws close on air,
-            # too close and they shove the cube.  0.88-1.35 kept the depth
-            # error under about a centimetre in the successful runs.
-            if area < 0.88 * target_area or area > SIZE_MAX_RATIO * target_area:
+            if area < 0.82 * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
-            elif 0.88 * target_area <= area <= 1.35 * target_area:
+            elif 0.82 * target_area <= area <= 1.75 * target_area:
                 size_ok = True
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
             if (x_ok and y_ok and size_ok
-                    and (x_stuck >= 2 or abs(err_x) <= 0.05)
-                    and (y_stuck >= 2 or abs(err_y) <= 0.05)):
+                    and (x_stuck >= 2 or abs(err_x) <= 0.06)
+                    and (y_stuck >= 2 or abs(err_y) <= 0.06)):
                 # Three fresh frames at the same pose before closing the jaws.
                 confirmed += 1
                 if confirmed >= 3:
@@ -1142,18 +1127,10 @@ class AutoPickService:
                     self._message = "够不到方块，请放近一点"
                     self._approach_failure = "unreachable"
                     return False
-                # Three gear steps: coarse when the block is distant, fine when
-                # it is already near the window, so the last centimetres are not
-                # overshot.
-                if area < 9000:
-                    step2, step3 = -5.0, -7.0
-                elif area < 0.65 * target_area:
-                    step2, step3 = -3.0, -4.0
-                else:
-                    step2, step3 = -1.5, -2.0
+                far = area < 9000
                 self.controller.set_bus_servos([
-                    {"channel": 2, "pulse": max(APPROACH_SHOULDER_MIN, self._pulse_for(2, step2))},
-                    {"channel": 3, "pulse": max(APPROACH_ELBOW_MIN, self._pulse_for(3, step3))},
+                    {"channel": 2, "pulse": max(APPROACH_SHOULDER_MIN, self._pulse_for(2, -5.0 if far else -3.5))},
+                    {"channel": 3, "pulse": max(APPROACH_ELBOW_MIN, self._pulse_for(3, -7.0 if far else -5.0))},
                 ], 420)
                 self._sleep(0.45)
                 if previous and area < previous * 1.03:
@@ -1393,34 +1370,11 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
-        # Depth follows distance: the jaws must travel deeper for a distant cube
-        # and only a little for one that is close to the camera.  The apparent
-        # area is the distance signal we already have.
-        nominal = 32554.0
-        ratio = max(0.55, min(1.8, nominal / max(1500.0, before_area)))
-        extra_descent = int(round(GRASP_EXTRA_DESCENT_US * ratio))
-        # Same distance signal drives the GRASP ANGLE: a cube close to the
-        # camera needs less wrist pitch and less forward travel, a distant one
-        # needs more.  1.0 = the calibrated distance.
-        dist_scale = max(0.75, min(1.40, nominal / max(1500.0, before_area)))
-        # How far is the cube rotated from square-on?  A cube looks the same every
-        # 90 degrees, so fold the measured angle into -45..+45.
-        block_angle = float(self._last.get("angle", 0.0)) if self._last else 0.0
-        rel = block_angle % 90.0
-        if rel > 45.0:
-            rel -= 90.0
-        roll_offset = 0
-        if GRASP_ROLL_GAIN > 0 and abs(rel) > GRASP_ROLL_DEADBAND_DEG:
-            deg = max(-GRASP_ROLL_MAX_DEG, min(GRASP_ROLL_MAX_DEG, rel * GRASP_ROLL_GAIN))
-            roll_offset = int(round(deg * 7.4 * GRASP_ROLL_SIGN))
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
             for channel in range(1, 6):
                 delta = group[channel] - REF_SEEK[channel]
-                if channel == 4:
-                    # Wrist pitch scales with distance (angle adaptation).
-                    delta = delta * dist_scale
                 low, high = GRASP_LIMITS.get(channel, (500, 2500))
                 pose[channel] = max(low, min(high, centered[channel - 1] + delta))
             pose[6] = group[6]
@@ -1428,11 +1382,8 @@ class AutoPickService:
             if index in (2, 3):
                 # A little more depth at the moment of closing, plus the extra
                 # descent so the jaws go around the cube instead of its corner.
-                pose[2] = max(500, pose[2] - 12 - extra_descent - getattr(self, "_grasp_depth_offset", 0))
+                pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
-                # Rotate the jaws onto the cube's faces (wrist roll, S5).
-                if roll_offset:
-                    pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
                 # Squeeze a little harder than the factory value.
                 pose[6] = GRIP_CLOSE_PULSE
@@ -1443,17 +1394,10 @@ class AutoPickService:
                 continue
             self._set_ref_pose(pose, 1000)
             if index == 2:
-                # Group 5 has lowered and opened the jaws.  Hold open for 3 s,
-                # then SEAT the jaws: bring the fingers close to the cube, drop
-                # a few more degrees with them nearly closed, and only then
-                # clamp.  Closing straight from wide open pinched the top edge
-                # and the cube slid out.
+                # Group 5 has lowered and opened the jaws.  Hold open for 3 s
+                # before group 6 closes.
                 self.controller.set_bus_servo(6, 1200, 400)
                 self._sleep(3.0)
-                self.controller.set_bus_servo(6, 1520, 500)
-                self._sleep(0.6)
-                self._move_joint(2, -6.0, 600)
-                self._sleep(0.6)
             elif index == 3:
                 # Let the jaws settle, then prove the block came along before
                 # the big lift -- this is what used to report "done" over an
