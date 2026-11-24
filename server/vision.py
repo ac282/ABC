@@ -192,8 +192,42 @@ def detect_color(frame: bytes, color: str, min_fill: float = 0.28, max_area_frac
         pts[index, 0] = point - yy * width
         pts[index, 1] = yy
     mean = pts.mean(axis=0)
-    px = pts[:, 0] - mean[0]
-    py = pts[:, 1] - mean[1]
+    # Fit the box to the CONVEX HULL of the blob, exactly like
+    # cv2.minAreaRect(cv2.convexHull(contour)) does: the hull is the true outer
+    # extent, so the rectangle ends up exactly the size of the cube instead of
+    # being inflated by stray pixels or cut into by percentile trimming.
+    fit_pts = pts
+    try:
+        inside = np.zeros((height, width), dtype=bool)
+        inside[pts[:, 1].astype(np.int32), pts[:, 0].astype(np.int32)] = True
+        nb = (inside & np.roll(inside, 1, 0)).astype(np.int8)
+        nb += (inside & np.roll(inside, -1, 0)).astype(np.int8)
+        nb += (inside & np.roll(inside, 1, 1)).astype(np.int8)
+        nb += (inside & np.roll(inside, -1, 1)).astype(np.int8)
+        by_, bx_ = np.nonzero(inside & (nb < 4))
+        boundary = np.stack([bx_, by_], axis=1).astype(np.float32)
+        if 8 <= len(boundary) <= 4000:
+            order = np.lexsort((boundary[:, 1], boundary[:, 0]))
+            bpts = boundary[order]
+            def cross(o, a, b):
+                return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+            lower = []
+            for point in bpts:
+                while len(lower) >= 2 and cross(lower[-2], lower[-1], point) <= 0:
+                    lower.pop()
+                lower.append(point)
+            upper = []
+            for point in bpts[::-1]:
+                while len(upper) >= 2 and cross(upper[-2], upper[-1], point) <= 0:
+                    upper.pop()
+                upper.append(point)
+            hull = np.array(lower[:-1] + upper[:-1], dtype=np.float32)
+            if len(hull) >= 3:
+                fit_pts = hull
+    except Exception:
+        fit_pts = pts
+    px = fit_pts[:, 0] - mean[0]
+    py = fit_pts[:, 1] - mean[1]
     solidity = fill
     corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
     angle = 0.0
@@ -225,11 +259,10 @@ def detect_color(frame: bytes, color: str, min_fill: float = 0.28, max_area_frac
         w = -px * s + py * c
         # Trim the outermost 2 % per side: a few stray pixels would otherwise
         # inflate the marker and the solidity measure beyond the cube.
-        # Trim harder than before (4-96 %): the mask picks up a 2-3 px halo of
-        # anti-aliased/reflected pixels, which made the drawn box look bigger
-        # than the cube.
-        a0, a1 = (float(v) for v in np.percentile(u, [4.0, 96.0]))
-        b0, b1 = (float(v) for v in np.percentile(w, [4.0, 96.0]))
+        # Exact extent of the convex hull -- no percentile trimming needed now
+        # that the fit uses the hull instead of every stray pixel.
+        a0, a1 = float(u.min()), float(u.max())
+        b0, b1 = float(w.min()), float(w.max())
         if a1 - a0 < 3.0 or b1 - b0 < 3.0:
             a0, a1 = float(u.min()), float(u.max())
             b0, b1 = float(w.min()), float(w.max())
