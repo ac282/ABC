@@ -68,9 +68,9 @@ SEARCH_BASE_HALF_US = 300
 # the whole room and is what used to look like "random searching".
 SEARCH_BASE_HALF_US_MAX = 480
 SEARCH_BASE_GROW_US = 60
-SEARCH_BASE_STEP_DEG = 6.0
-SEARCH_BASE_STEP_MS = 200
-SEARCH_BASE_SETTLE = 0.15
+SEARCH_BASE_STEP_DEG = 10.0
+SEARCH_BASE_STEP_MS = 150
+SEARCH_BASE_SETTLE = 0.09
 SEARCH_BASE_MAX_STEPS = 240
 # Forearm only, and only between full left/right passes.
 SEARCH_FOREARM_CHANNEL = 3
@@ -1427,8 +1427,8 @@ class AutoPickService:
             {"channel": 6, "pulse": 1150},
         ]
         if home:
-            self.controller.set_bus_servos(home_pose, 1600)
-            self._sleep(2.0)
+            self.controller.set_bus_servos(home_pose, 1400)
+            self._sleep(1.2)
         # Flow: if a block is already framed, use it; otherwise pan the base
         # slowly (forearm bands between passes) until the colour appears.  As
         # soon as it is seen -- at any size -- the approach loop aims at it and
@@ -1561,7 +1561,7 @@ class AutoPickService:
                 # Group 5 has lowered and opened the jaws.  Hold open for 3 s
                 # before group 6 closes.
                 self.controller.set_bus_servo(6, 1200, 400)
-                self._sleep(3.0)
+                self._sleep(1.4)
                 # Rolling the wrist swings the jaws around its axis, so the cube
                 # drifts off centre; re-aim or only ONE corner ends up between
                 # the fingers.
