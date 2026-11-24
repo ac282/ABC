@@ -1093,11 +1093,15 @@ class AutoPickService:
                 y_ok = False
             elif abs(err_y) < 0.045:
                 y_ok = True
-            # FAR blocks must be brought genuinely close before closing: the
-            # 9 cm camera-to-jaw offset means an "acceptable" area at arm's
-            # length still leaves the jaws short.  Near blocks keep 0.82.
-            ext_now = max(0, 1980 - self._pulse(2)) + max(0, 1980 - self._pulse(3))
-            need = 0.95 if ext_now > 400 else 0.82
+            # Overhead-view distance estimate: at the calibrated grasp distance a
+            # cube face measures ~180 px per side (area 32554).  d/d0 = 180/side.
+            # Far cubes must be brought genuinely close before closing (the 9 cm
+            # camera-to-jaw offset leaves the jaws short otherwise).
+            edges = detection.get("edges") or []
+            side_px = (sum(edges) / len(edges)) if edges else 0.0
+            dist_ratio = (180.0 / side_px) if side_px > 1.0 else 1.0
+            need = 0.95 if dist_ratio > 1.18 else 0.82
+            self._message = f"距离 {dist_ratio:.2f}×标定 · 面积 {int(area)}"
             if area < need * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
             elif need * target_area <= area <= 1.75 * target_area:
