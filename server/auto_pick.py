@@ -1093,15 +1093,11 @@ class AutoPickService:
                 y_ok = False
             elif abs(err_y) < 0.045:
                 y_ok = True
-            # Overhead-view distance estimate: at the calibrated grasp distance a
-            # cube face measures ~180 px per side (area 32554).  d/d0 = 180/side.
-            # Far cubes must be brought genuinely close before closing (the 9 cm
-            # camera-to-jaw offset leaves the jaws short otherwise).
-            edges = detection.get("edges") or []
-            side_px = (sum(edges) / len(edges)) if edges else 0.0
-            dist_ratio = (180.0 / side_px) if side_px > 1.0 else 1.0
-            need = 0.95 if dist_ratio > 1.18 else 0.82
-            self._message = f"距离 {dist_ratio:.2f}×标定 · 面积 {int(area)}"
+            # FAR blocks must be brought genuinely close before closing: the
+            # 9 cm camera-to-jaw offset means an "acceptable" area at arm's
+            # length still leaves the jaws short.  Near blocks keep 0.82.
+            ext_now = max(0, 1980 - self._pulse(2)) + max(0, 1980 - self._pulse(3))
+            need = 0.95 if ext_now > 400 else 0.82
             if area < need * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
             elif need * target_area <= area <= 1.75 * target_area:
@@ -1405,20 +1401,6 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
-        # HEIGHT correction from the overhead view.  At the calibrated distance a
-        # cube face is ~180 px per side.  The camera is pitched, so every unit of
-        # distance ratio adds vertical error: measured 2 cm at 1.28x, i.e.
-        # ~160 us per unit of (d/d0 - 1).  Only applies beyond 1.05x, so a block
-        # at the calibrated distance is untouched.
-        _edges = (self._last or {}).get("edges") or []
-        _side = (sum(_edges) / len(_edges)) if _edges else 0.0
-        _dist_ratio = (180.0 / _side) if _side > 1.0 else 1.0
-        extra_descent = int(round(max(0.0, min(100.0, (_dist_ratio - 1.0) * 240.0))))
-        # The grasp shoulder floor must FOLLOW the distance too: with a fixed
-        # 1150 floor an extended (far) arm was clamped UP at close time, which
-        # is exactly why it kept closing on the cube's top face.
-        grasp_shoulder_floor = 1150 if _dist_ratio <= 1.15 else 1040
-        self._grasp_ctx = {"dist_ratio": _dist_ratio, "extra": extra_descent}
         # Corner mode: only for a cube that is NOT square-on.
         roll_offset = 0
         rel_angle = 0.0
@@ -1438,15 +1420,13 @@ class AutoPickService:
             for channel in range(1, 6):
                 delta = group[channel] - REF_SEEK[channel]
                 low, high = GRASP_LIMITS.get(channel, (500, 2500))
-                if channel == 2:
-                    low = grasp_shoulder_floor
                 pose[channel] = max(low, min(high, centered[channel - 1] + delta))
             pose[6] = group[6]
             # Before closing, retract a tiny amount toward the block centre.
             if index in (2, 3):
                 # A little more depth at the moment of closing, plus the extra
                 # descent so the jaws go around the cube instead of its corner.
-                pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - extra_descent - getattr(self, "_grasp_depth_offset", 0))
+                pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
                 if roll_offset:
                     pose[5] = max(700, min(2300, pose[5] + roll_offset))
