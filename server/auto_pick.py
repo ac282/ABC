@@ -1405,6 +1405,16 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
+        # HEIGHT correction from the overhead view.  At the calibrated distance a
+        # cube face is ~180 px per side.  The camera is pitched, so every unit of
+        # distance ratio adds vertical error: measured 2 cm at 1.28x, i.e.
+        # ~160 us per unit of (d/d0 - 1).  Only applies beyond 1.05x, so a block
+        # at the calibrated distance is untouched.
+        _edges = (self._last or {}).get("edges") or []
+        _side = (sum(_edges) / len(_edges)) if _edges else 0.0
+        _dist_ratio = (180.0 / _side) if _side > 1.0 else 1.0
+        extra_descent = int(round(max(0.0, min(70.0, (_dist_ratio - 1.05) * 160.0))))
+        self._grasp_ctx = {"dist_ratio": _dist_ratio, "extra": extra_descent}
         # Corner mode: only for a cube that is NOT square-on.
         roll_offset = 0
         rel_angle = 0.0
@@ -1430,7 +1440,7 @@ class AutoPickService:
             if index in (2, 3):
                 # A little more depth at the moment of closing, plus the extra
                 # descent so the jaws go around the cube instead of its corner.
-                pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - getattr(self, "_grasp_depth_offset", 0))
+                pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - extra_descent - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
                 if roll_offset:
                     pose[5] = max(700, min(2300, pose[5] + roll_offset))
