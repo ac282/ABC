@@ -50,7 +50,7 @@ REF_DENSITY_MIN = 0.45
 REF_STABLE_FRAMES = 5
 # The camera is mounted right of the jaws.  The jaws sit around the block
 # when the block centre is slightly right of the image centre.
-REF_TARGET_CX = 0.60
+REF_TARGET_CX = 0.63
 REF_TARGET_CY = 0.55
 REF_CENTER_TOL = 0.04
 
@@ -99,7 +99,7 @@ GRIP_CLOSE_PULSE = 1760
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
 # The jaws were closing ABOVE the cube: the factory lower step stops short of
 # the body.  25 us is about 1.5 cm more travel before the close.
-GRASP_EXTRA_DESCENT_US = 25
+GRASP_EXTRA_DESCENT_US = 20
 # The jaws used to land slightly BEHIND the cube and push it forward on the way
 # down.  A small forward nudge before the descent puts them over the cube.
 GRASP_FORWARD_NUDGE_US = 30
