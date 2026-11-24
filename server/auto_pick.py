@@ -827,6 +827,42 @@ class AutoPickService:
             self._sleep(0.2)
         return self._ref_target_ok(self._detect())
 
+    def _servo_step(self, err_x: float, err_y: float) -> bool:
+        """Image-based visual servoing with the MEASURED image Jacobian.
+
+        Textbook IBVS (what every OpenCV/ROS visual-servoing example does):
+        solve J * [dS1, dS4] = [err_x, err_y] for the joint deltas and apply
+        both at once, instead of correcting one axis at a time and being
+        surprised when the base move also shifts the block vertically.
+
+        J is from real measurements on this arm (per +1 deg of pulse):
+            S1: cx +0.089, cy -0.059      S4: cy +0.088
+        """
+        j11 = 0.089 / 4.0
+        j21 = -0.059 / 4.0
+        j22 = 0.088 / 4.0
+        a = err_x / j11
+        b = (err_y - j21 * a) / j22
+        # Clamp: a single step bigger than ~10 deg overshoots on this arm.
+        a = max(-10.0, min(10.0, a))
+        b = max(-10.0, min(10.0, b))
+        if abs(a) < 0.6 and abs(b) < 0.6:
+            return False
+        servos = []
+        if abs(a) >= 0.6:
+            servos.append({"channel": 1, "pulse": self._pulse_for(1, a)})
+        if abs(b) >= 0.6:
+            servos.append({"channel": 4, "pulse": self._pulse_for(4, b)})
+        if not servos:
+            return False
+        try:
+            self._message = f"视觉伺服修正 底座{a:+.1f}° 腕{b:+.1f}°"
+            self.controller.set_bus_servos(servos, 240)
+            self._sleep(0.26)
+            return True
+        except Exception:
+            return False
+
     def _remember_found_base(self) -> None:
         try:
             self._last_found_base = int(self._pulse(1))
@@ -1147,6 +1183,12 @@ class AutoPickService:
                 self._sleep(0.4)
                 continue
             confirmed = 0
+            # IBVS first: one least-squares step on (base, wrist) computed from
+            # the MEASURED image Jacobian handles both axes at once, including
+            # the base->vertical coupling that the old per-axis logic ignored.
+            if size_ok and abs(err_x) <= 0.20 and abs(err_y) <= 0.20:
+                if self._servo_step(err_x, err_y):
+                    continue
             # One small action per frame: extend, or base, or wrist.  Two joints
             # moving at once is what made the picture wobble left and right.
             # A saturated axis must stop blocking the loop: otherwise a block
