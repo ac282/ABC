@@ -1059,23 +1059,28 @@ class AutoPickService:
             area = float(detection.get("area", 0))
             err_x = cx - target_cx
             err_y = cy - target_cy
-            if abs(err_x) > 0.06:
+            # Tighter dead band than before (was 0.045/0.06): a 0.05 error is
+            # ~32 px, which used to put the jaws on the cube's edge.
+            if abs(err_x) > 0.055:
                 x_ok = False
-            elif abs(err_x) < 0.045:
+            elif abs(err_x) < 0.035:
                 x_ok = True
-            if abs(err_y) > 0.06:
+            if abs(err_y) > 0.055:
                 y_ok = False
-            elif abs(err_y) < 0.045:
+            elif abs(err_y) < 0.035:
                 y_ok = True
-            if area < 0.82 * target_area or area > SIZE_MAX_RATIO * target_area:
+            # Distance has to be right too: too far and the jaws close on air,
+            # too close and they shove the cube.  0.88-1.35 kept the depth
+            # error under about a centimetre in the successful runs.
+            if area < 0.88 * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
-            elif 0.82 * target_area <= area <= 1.75 * target_area:
+            elif 0.88 * target_area <= area <= 1.35 * target_area:
                 size_ok = True
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
             if (x_ok and y_ok and size_ok
-                    and (x_stuck >= 2 or abs(err_x) <= 0.06)
-                    and (y_stuck >= 2 or abs(err_y) <= 0.06)):
+                    and (x_stuck >= 2 or abs(err_x) <= 0.05)
+                    and (y_stuck >= 2 or abs(err_y) <= 0.05)):
                 # Three fresh frames at the same pose before closing the jaws.
                 confirmed += 1
                 if confirmed >= 3:
@@ -1127,10 +1132,18 @@ class AutoPickService:
                     self._message = "够不到方块，请放近一点"
                     self._approach_failure = "unreachable"
                     return False
-                far = area < 9000
+                # Three gear steps: coarse when the block is distant, fine when
+                # it is already near the window, so the last centimetres are not
+                # overshot.
+                if area < 9000:
+                    step2, step3 = -5.0, -7.0
+                elif area < 0.65 * target_area:
+                    step2, step3 = -3.0, -4.0
+                else:
+                    step2, step3 = -1.5, -2.0
                 self.controller.set_bus_servos([
-                    {"channel": 2, "pulse": max(APPROACH_SHOULDER_MIN, self._pulse_for(2, -5.0 if far else -3.5))},
-                    {"channel": 3, "pulse": max(APPROACH_ELBOW_MIN, self._pulse_for(3, -7.0 if far else -5.0))},
+                    {"channel": 2, "pulse": max(APPROACH_SHOULDER_MIN, self._pulse_for(2, step2))},
+                    {"channel": 3, "pulse": max(APPROACH_ELBOW_MIN, self._pulse_for(3, step3))},
                 ], 420)
                 self._sleep(0.45)
                 if previous and area < previous * 1.03:
