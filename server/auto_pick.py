@@ -1183,12 +1183,6 @@ class AutoPickService:
                 self._sleep(0.4)
                 continue
             confirmed = 0
-            # IBVS first: one least-squares step on (base, wrist) computed from
-            # the MEASURED image Jacobian handles both axes at once, including
-            # the base->vertical coupling that the old per-axis logic ignored.
-            if size_ok and abs(err_x) <= 0.20 and abs(err_y) <= 0.20:
-                if self._servo_step(err_x, err_y):
-                    continue
             # One small action per frame: extend, or base, or wrist.  Two joints
             # moving at once is what made the picture wobble left and right.
             # A saturated axis must stop blocking the loop: otherwise a block
