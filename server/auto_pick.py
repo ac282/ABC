@@ -1436,10 +1436,17 @@ class AutoPickService:
                 continue
             self._set_ref_pose(pose, 1000)
             if index == 2:
-                # Group 5 has lowered and opened the jaws.  Hold open for 3 s
-                # before group 6 closes.
+                # Group 5 has lowered and opened the jaws.  Hold open for 3 s,
+                # then SEAT the jaws: bring the fingers close to the cube, drop
+                # a few more degrees with them nearly closed, and only then
+                # clamp.  Closing straight from wide open pinched the top edge
+                # and the cube slid out.
                 self.controller.set_bus_servo(6, 1200, 400)
                 self._sleep(3.0)
+                self.controller.set_bus_servo(6, 1520, 500)
+                self._sleep(0.6)
+                self._move_joint(2, -6.0, 600)
+                self._sleep(0.6)
             elif index == 3:
                 # Let the jaws settle, then prove the block came along before
                 # the big lift -- this is what used to report "done" over an
