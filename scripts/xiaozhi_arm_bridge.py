@@ -139,13 +139,23 @@ JOINT_MAP = {
 client = httpx.AsyncClient(base_url=ARM_BASE, timeout=8.0)
 
 
+# Which arm the plain tools (home/move/gripper/grasp/...) act on.  Voice sets
+# it with arm_select ("切到二号机"), then every existing command applies to that
+# arm -- no need to duplicate every tool per arm.
+ACTIVE_ARM = {"id": 1}
+
+
 async def arm_get(path: str):
+    if ACTIVE_ARM["id"] == 2:
+        return await arm2_request("GET", path)
     response = await client.get(path)
     response.raise_for_status()
     return response.json()
 
 
 async def arm_post(path: str, body=None):
+    if ACTIVE_ARM["id"] == 2:
+        return await arm2_request("POST", path, body)
     response = await client.post(path, json=body if body is not None else {})
     response.raise_for_status()
     return response.json()
@@ -275,8 +285,31 @@ def build_server() -> WebSocketTunnelMCP:
             return f"准备机械臂失败：{exc}"
 
     @server.tool(
+        "arm_select",
+        "切换当前操控的机械臂。用户说“控制一号机/二号机/第一台/第二台/切换机械臂”时调用。之后所有回中位、转关节、夹爪、抓取等指令都作用在这台上。",
+        {
+            "type": "object",
+            "properties": {
+                "arm": {"type": "string", "description": "1 或 2，也接受 一/二/一号机/二号机"},
+            },
+            "required": ["arm"],
+        },
+    )
+    async def arm_select(arm: str):
+        text = str(arm or "").strip()
+        target = 2 if any(k in text for k in ("2", "二", "两", "第二")) else 1
+        ACTIVE_ARM["id"] = target
+        try:
+            state = await arm_get("/api/state")
+            port = (state.get("connection") or {}).get("port") or "未连接"
+            open_flag = bool((state.get("connection") or {}).get("open"))
+            return f"现在操控{target}号机（{port}，{'已连接' if open_flag else '未连接'}）。"
+        except Exception as exc:
+            return f"已切到{target}号机，但读取状态失败：{exc}"
+
+    @server.tool(
         "arm_home",
-        "让所有已连接机械臂的六路舵机回到 1500 中位，随后保持中位。",
+        "让当前机械臂的六路舵机回到 1500 中位，随后保持中位。",
         {"type": "object", "properties": {}},
     )
     async def arm_home():
