@@ -98,7 +98,7 @@ GRIP_CLOSE_PULSE = 1760
 # cube's orientation (min-area rectangle), so roll the wrist (S5) to line the
 # jaws up with the cube's faces before closing.  Set the gain to 0 to disable,
 # or flip the sign if the jaws turn the wrong way.
-GRASP_ROLL_GAIN = 0.9
+GRASP_ROLL_GAIN = 0.0
 GRASP_ROLL_SIGN = 1.0
 GRASP_ROLL_MAX_DEG = 22.0
 GRASP_ROLL_DEADBAND_DEG = 8.0
@@ -1393,6 +1393,12 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
+        # Depth follows distance: the jaws must travel deeper for a distant cube
+        # and only a little for one that is close to the camera.  The apparent
+        # area is the distance signal we already have.
+        nominal = 32554.0
+        ratio = max(0.55, min(1.8, nominal / max(1500.0, before_area)))
+        extra_descent = int(round(GRASP_EXTRA_DESCENT_US * ratio))
         # How far is the cube rotated from square-on?  A cube looks the same every
         # 90 degrees, so fold the measured angle into -45..+45.
         block_angle = float(self._last.get("angle", 0.0)) if self._last else 0.0
@@ -1415,7 +1421,7 @@ class AutoPickService:
             if index in (2, 3):
                 # A little more depth at the moment of closing, plus the extra
                 # descent so the jaws go around the cube instead of its corner.
-                pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - getattr(self, "_grasp_depth_offset", 0))
+                pose[2] = max(500, pose[2] - 12 - extra_descent - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
                 # Rotate the jaws onto the cube's faces (wrist roll, S5).
                 if roll_offset:
