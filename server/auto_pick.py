@@ -1413,7 +1413,11 @@ class AutoPickService:
         _edges = (self._last or {}).get("edges") or []
         _side = (sum(_edges) / len(_edges)) if _edges else 0.0
         _dist_ratio = (180.0 / _side) if _side > 1.0 else 1.0
-        extra_descent = int(round(max(0.0, min(70.0, (_dist_ratio - 1.05) * 160.0))))
+        extra_descent = int(round(max(0.0, min(100.0, (_dist_ratio - 1.0) * 240.0))))
+        # The grasp shoulder floor must FOLLOW the distance too: with a fixed
+        # 1150 floor an extended (far) arm was clamped UP at close time, which
+        # is exactly why it kept closing on the cube's top face.
+        grasp_shoulder_floor = 1150 if _dist_ratio <= 1.15 else 1040
         self._grasp_ctx = {"dist_ratio": _dist_ratio, "extra": extra_descent}
         # Corner mode: only for a cube that is NOT square-on.
         roll_offset = 0
@@ -1434,6 +1438,8 @@ class AutoPickService:
             for channel in range(1, 6):
                 delta = group[channel] - REF_SEEK[channel]
                 low, high = GRASP_LIMITS.get(channel, (500, 2500))
+                if channel == 2:
+                    low = grasp_shoulder_floor
                 pose[channel] = max(low, min(high, centered[channel - 1] + delta))
             pose[6] = group[6]
             # Before closing, retract a tiny amount toward the block centre.
