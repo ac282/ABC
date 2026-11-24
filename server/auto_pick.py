@@ -133,6 +133,11 @@ COLOR_ALIASES = {
 }
 TARGET_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_target.json"
 MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
+# Learned jaw point: every SUCCESSFUL grasp stores where the cube sat in the
+# frame at the moment of closing plus its apparent area.  The camera-to-jaw
+# offset projects differently near vs far, so one sample per distance is kept
+# and the closest one is used as the aim point (replaces hard-coded 0.60/0.55).
+JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
 # Defaults; a one-point calibration replaces them with the image position of
@@ -1084,6 +1089,9 @@ class AutoPickService:
             self._last = detection
             cx, cy = detection.get("center", [0.5, 0.5])
             area = float(detection.get("area", 0))
+            # Aim at the LEARNED jaw point for this apparent size: near and far
+            # blocks need different image targets because of the 9 cm offset.
+            target_cx, target_cy = self._jaw_point(area)
             err_x = cx - target_cx
             err_y = cy - target_cy
             if abs(err_x) > 0.06:
@@ -1218,6 +1226,30 @@ class AutoPickService:
                 return True
         self._message = "对不准方块"
         return False
+
+    def _jaw_samples(self) -> list:
+        try:
+            rows = json.loads(JAW_POINT_FILE.read_text(encoding="utf-8"))
+            return rows if isinstance(rows, list) else []
+        except Exception:
+            return []
+
+    def _jaw_point(self, area: float) -> tuple:
+        rows = self._jaw_samples()
+        if not rows:
+            return REF_TARGET_CX, REF_TARGET_CY
+        area = max(1500.0, float(area or 0))
+        best = min(rows, key=lambda r: abs((float(r.get("area", 1)) or 1) - area))
+        return float(best.get("cx", REF_TARGET_CX)), float(best.get("cy", REF_TARGET_CY))
+
+    def _remember_jaw_point(self, area: float, cx: float, cy: float) -> None:
+        rows = self._jaw_samples()[-39:]
+        rows.append({"area": int(area), "cx": round(float(cx), 3), "cy": round(float(cy), 3)})
+        try:
+            JAW_POINT_FILE.parent.mkdir(parents=True, exist_ok=True)
+            JAW_POINT_FILE.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
 
     def _enter_observation_band(self) -> None:
         """Pull the arm into a viewing band without ever touching the base.
@@ -1557,6 +1589,14 @@ class AutoPickService:
             reason = "方块被推开了" if result == "moved" else "方块还在原位"
             self._message = f"{reason}，重新校准对准再抓（第{self._retry_depth}次）"
             return self._freeze_and_grab()
+        # Recheck passed: learn where the cube sat for this distance, so the
+        # next grasp of a similar distance aims straight at that point.
+        try:
+            last = self._last or {}
+            if last.get("found") and last.get("center"):
+                self._remember_jaw_point(before_area, last["center"][0], last["center"][1])
+        except Exception:
+            pass
         # Recheck passed: reset the learned tweaks and carry the block.
         self._grasp_roll_override = 0
         self._lift_in_stages(lift_pose)
