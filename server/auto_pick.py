@@ -1401,6 +1401,10 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
+        # A fixed 1150 shoulder floor RE RAISED an extended (far) arm at close
+        # time -- that is why far grasps closed in the air above the cube.
+        # Far = smaller apparent area, and there the floor must follow the arm.
+        grasp_shoulder_floor = 1040 if before_area < 0.90 * 32554.0 else 1150
         # Corner mode: only for a cube that is NOT square-on.
         roll_offset = 0
         rel_angle = 0.0
@@ -1420,6 +1424,8 @@ class AutoPickService:
             for channel in range(1, 6):
                 delta = group[channel] - REF_SEEK[channel]
                 low, high = GRASP_LIMITS.get(channel, (500, 2500))
+                if channel == 2:
+                    low = grasp_shoulder_floor
                 pose[channel] = max(low, min(high, centered[channel - 1] + delta))
             pose[6] = group[6]
             # Before closing, retract a tiny amount toward the block centre.
