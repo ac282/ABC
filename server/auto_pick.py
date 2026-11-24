@@ -97,7 +97,9 @@ GRIP_CLOSE_PULSE = 1760
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
-GRASP_EXTRA_DESCENT_US = 0
+# The jaws were closing ABOVE the cube: the factory lower step stops short of
+# the body.  25 us is about 1.5 cm more travel before the close.
+GRASP_EXTRA_DESCENT_US = 25
 # The jaws used to land slightly BEHIND the cube and push it forward on the way
 # down.  A small forward nudge before the descent puts them over the cube.
 GRASP_FORWARD_NUDGE_US = 30
