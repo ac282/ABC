@@ -1370,6 +1370,15 @@ class AutoPickService:
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
+        # ONE-SIDED depth adaptation: a block at the calibrated distance (or
+        # nearer) keeps the known-good depth, and only blocks that are FARTHER
+        # get extra travel -- the far case stops about 2 cm high otherwise.
+        nominal = 32554.0
+        if before_area > 0 and before_area < nominal:
+            shortfall = nominal / max(1500.0, before_area) - 1.0
+            extra_descent = int(round(max(0.0, min(40.0, shortfall * 45.0))))
+        else:
+            extra_descent = 0
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
@@ -1382,7 +1391,7 @@ class AutoPickService:
             if index in (2, 3):
                 # A little more depth at the moment of closing, plus the extra
                 # descent so the jaws go around the cube instead of its corner.
-                pose[2] = max(500, pose[2] - 12 - GRASP_EXTRA_DESCENT_US - getattr(self, "_grasp_depth_offset", 0))
+                pose[2] = max(500, pose[2] - 12 - extra_descent - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
             if index == 3:
                 # Squeeze a little harder than the factory value.
