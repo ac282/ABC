@@ -97,7 +97,10 @@ GRIP_CLOSE_PULSE = 1800
 # Roll the wrist (S5) so the jaws line up with the cube's faces.  Measured on
 # the block's min-area rectangle; a cube repeats every 90 deg, so the angle is
 # folded into -45..+45.  Only applies to clearly-sized, clearly-rotated cubes.
-GRASP_ROLL_GAIN = 0.7
+# Roll is OFF: every attempt to rotate the wrist onto the cube's faces made the
+# grasp less reliable (sign/offset of the camera-to-jaw angle is unverified).
+# The cube is handled by position + depth only.
+GRASP_ROLL_GAIN = 0.0
 # Sign flipped: with +1 a slightly rotated cube got worse, which means the
 # wrist was turning away from the cube's faces rather than onto them.
 GRASP_ROLL_SIGN = -1.0
