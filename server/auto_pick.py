@@ -1407,6 +1407,20 @@ class AutoPickService:
         far_grasp = before_area < 0.90 * 32554.0
         far_extra = 120 if far_grasp else 0
         grasp_shoulder_floor = 1000 if far_grasp else 1150
+        # The second photo shows the height is now right but the jaws stop
+        # ~5 cm BEHIND the cube.  A far-only forward translation fixes that:
+        # shoulder forward, elbow back by the matching amount so the height
+        # does not change.
+        if far_grasp:
+            n2 = max(grasp_shoulder_floor, self._pulse_for(2, -45.0 / 7.4))
+            n3 = min(2500, self._pulse_for(3, 40.0 / 7.4))
+            self.controller.set_bus_servos([
+                {"channel": 2, "pulse": n2},
+                {"channel": 3, "pulse": n3},
+            ], 500)
+            self._sleep(0.8)
+            centered[1] = n2
+            centered[2] = n3
         # Corner mode: only for a cube that is NOT square-on.
         roll_offset = 0
         rel_angle = 0.0
