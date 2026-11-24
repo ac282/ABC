@@ -138,8 +138,6 @@ MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
 # offset projects differently near vs far, so one sample per distance is kept
 # and the closest one is used as the aim point (replaces hard-coded 0.60/0.55).
 JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
-# Strategy memory: which grasp angle worked in which (area, base) region.
-STRATEGY_FILE = Path(__file__).resolve().parents[1] / "data" / "grasp_strategy.json"
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
 # Defaults; a one-point calibration replaces them with the image position of
@@ -1094,10 +1092,6 @@ class AutoPickService:
             # Aim at the LEARNED jaw point for this apparent size: near and far
             # blocks need different image targets because of the 9 cm offset.
             target_cx, target_cy = self._jaw_point(area, self._pulse(1))
-            # Direction inferred from the last failure (the cube was shoved).
-            _shift = getattr(self, "_aim_shift", (0.0, 0.0))
-            target_cx += _shift[0]
-            target_cy += _shift[1]
             err_x = cx - target_cx
             err_y = cy - target_cy
             if abs(err_x) > 0.06:
@@ -1126,8 +1120,6 @@ class AutoPickService:
                 confirmed += 1
                 if confirmed >= 3:
                     self._message = "已对准抓取位置"
-                    self._grasp_center0 = (cx, cy)
-                    self._aim_shift = (0.0, 0.0)
                     return True
                 self._sleep(0.4)
                 continue
@@ -1273,43 +1265,6 @@ class AutoPickService:
         try:
             JAW_POINT_FILE.parent.mkdir(parents=True, exist_ok=True)
             JAW_POINT_FILE.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-        except Exception:
-            pass
-
-    def _strategy_key(self, area: float, base: float) -> str:
-        aband = min(4, int(max(0.0, area) / 12000.0))
-        bband = 0 if base < 1350 else (1 if base <= 1650 else 2)
-        return f"a{aband}b{bband}"
-
-    def _strategy_rows(self) -> dict:
-        try:
-            data = json.loads(STRATEGY_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except Exception:
-            return {}
-
-    def _strategy_best(self, key: str) -> int:
-        rows = self._strategy_rows().get(key) or {}
-        best, best_score = 0, 0
-        for angle, score in rows.items():
-            try:
-                a = int(angle)
-                ok, bad = int(score[0]), int(score[1])
-            except Exception:
-                continue
-            s = ok * 2 - bad
-            if s > best_score:
-                best, best_score = a, s
-        return best
-
-    def _strategy_record(self, key: str, angle: int, ok: bool) -> None:
-        data = self._strategy_rows()
-        row = data.setdefault(key, {})
-        entry = row.setdefault(str(angle), [0, 0])
-        entry[0 if ok else 1] += 1
-        try:
-            STRATEGY_FILE.parent.mkdir(parents=True, exist_ok=True)
-            STRATEGY_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         except Exception:
             pass
 
@@ -1522,12 +1477,6 @@ class AutoPickService:
         # reach by the factory values.
         centered = [self._pulse(channel) for channel in range(1, 7)]
         grip_ok = False
-        # Start from the grasp angle that worked in this region before, if any.
-        self._strategy_key_cur = self._strategy_key(before_area, self._pulse(1))
-        _best_angle = self._strategy_best(self._strategy_key_cur)
-        if _best_angle:
-            self._grasp_roll_override = _best_angle
-            self._message = f"按历史最优角度 {_best_angle}° 抓取"
         # Measured from the operator's photo of a far failure: the fingertips
         # stop ~10 cm ABOVE the cube, i.e. the shoulder needs roughly 120 us
         # more travel.  Near blocks keep the verified 0 (and the 1150 floor).
@@ -1681,23 +1630,7 @@ class AutoPickService:
             self._retry_depth = getattr(self, "_retry_depth", 0) + 1
             self._grasp_depth_offset = min(100, getattr(self, "_grasp_depth_offset", 0) + 20)
             # ... and it also rotates the grasp angle for the next attempt.
-            try:
-                self._strategy_record(getattr(self, "_strategy_key_cur", ""),
-                                      int(getattr(self, "_grasp_roll_override", 0)), False)
-            except Exception:
-                pass
             self._grasp_roll_override = (getattr(self, "_grasp_roll_override", 0) + 15) % 90
-            # Failure-direction hint: if the cube drifted, aim from the other
-            # side next time.  The recheck leaves its last sighting in _last.
-            try:
-                last = self._last or {}
-                if last.get("found") and last.get("center"):
-                    cx1, cy1 = last["center"]
-                    cx0, cy0 = getattr(self, "_grasp_center0", (cx1, cy1))
-                    self._aim_shift = ((cx0 - cx1) * 0.5, (cy0 - cy1) * 0.5)
-                    self._message = f"方块被推走，下轮对准偏移 {self._aim_shift[0]:+.2f},{self._aim_shift[1]:+.2f}"
-            except Exception:
-                pass
             if self._retry_depth > 5:
                 self._state = "error"
                 self._message = "多次重抓仍抓空，请把方块摆正或检查夹爪"
@@ -1705,11 +1638,6 @@ class AutoPickService:
             reason = "方块被推开了" if result == "moved" else "方块还在原位"
             self._message = f"{reason}，重新校准对准再抓（第{self._retry_depth}次）"
             return self._freeze_and_grab()
-        try:
-            self._strategy_record(getattr(self, "_strategy_key_cur", ""),
-                                  int(getattr(self, "_grasp_roll_override", 0)), True)
-        except Exception:
-            pass
         # Recheck passed: learn where the cube sat for this distance, so the
         # next grasp of a similar distance aims straight at that point.
         try:
