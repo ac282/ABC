@@ -1239,8 +1239,18 @@ class AutoPickService:
         if not rows:
             return REF_TARGET_CX, REF_TARGET_CY
         area = max(1500.0, float(area or 0))
+        # Drop samples that are physically impossible for a grasp point (a bad
+        # sample once recorded cy=0.91 and the arm then aimed off the table).
+        rows = [r for r in rows
+                if 0.45 <= float(r.get("cx", -1)) <= 0.75 and 0.42 <= float(r.get("cy", -1)) <= 0.72]
+        if not rows:
+            return REF_TARGET_CX, REF_TARGET_CY
         best = min(rows, key=lambda r: abs((float(r.get("area", 1)) or 1) - area))
-        return float(best.get("cx", REF_TARGET_CX)), float(best.get("cy", REF_TARGET_CY))
+        # Never let a bad learned sample throw the aim point far off; a search
+        # that keeps aiming at a nonsense point looks like "cannot find block".
+        cx = min(0.68, max(0.50, float(best.get("cx", REF_TARGET_CX))))
+        cy = min(0.68, max(0.45, float(best.get("cy", REF_TARGET_CY))))
+        return cx, cy
 
     def _remember_jaw_point(self, area: float, cx: float, cy: float) -> None:
         rows = self._jaw_samples()[-39:]
