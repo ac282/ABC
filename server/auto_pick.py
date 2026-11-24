@@ -136,6 +136,10 @@ COLOR_ALIASES = {
 }
 TARGET_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_target.json"
 MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
+# Grasp log: every attempt records the pose it used and whether the cube was
+# actually lifted.  Later attempts at a similar arm extension bias themselves
+# toward what worked (or slightly deeper if everything there has been failing).
+GRASP_MEMORY_FILE = Path(__file__).resolve().parents[1] / "data" / "grasp_memory.json"
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
 # Defaults; a one-point calibration replaces them with the image position of
@@ -449,6 +453,13 @@ class AutoPickService:
                 self._state = "done"
                 self._message = "自动抓取完成"
         except AutoPickError as exc:
+            try:
+                ctx = getattr(self, "_grasp_ctx", {}) or {}
+                if ctx:
+                    self._remember(ctx.get("extension", 0), ctx.get("extra", 0),
+                                  ctx.get("roll", 0), ctx.get("area", 0), False)
+            except Exception:
+                pass
             with self._lock:
                 self._state = "error"
                 self._message = str(exc)
@@ -1204,6 +1215,42 @@ class AutoPickService:
         self._message = "对不准方块"
         return False
 
+    def _memory_rows(self) -> list:
+        try:
+            rows = json.loads(GRASP_MEMORY_FILE.read_text(encoding="utf-8"))
+            return rows if isinstance(rows, list) else []
+        except Exception:
+            return []
+
+    def _memory_extra(self, extension: int) -> int:
+        """Extra descent learned from earlier attempts at a similar extension."""
+        near = [r for r in self._memory_rows() if abs(int(r.get("extension", 0)) - extension) <= 150]
+        if not near:
+            return 0
+        ok = sum(1 for r in near if r.get("ok"))
+        bad = len(near) - ok
+        if bad > ok:
+            return 10
+        if ok > bad:
+            return -5
+        return 0
+
+    def _remember(self, extension: int, extra: int, roll: int, area: float, ok: bool) -> None:
+        rows = self._memory_rows()
+        rows.append({
+            "t": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "extension": int(extension),
+            "extra": int(extra),
+            "roll": int(roll),
+            "area": int(area),
+            "ok": bool(ok),
+        })
+        try:
+            GRASP_MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+            GRASP_MEMORY_FILE.write_text(json.dumps(rows[-150:], ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+
     def _enter_observation_band(self) -> None:
         """Pull the arm into a viewing band without ever touching the base.
 
@@ -1393,7 +1440,10 @@ class AutoPickService:
         # changes there.  Beyond that the factory drop stops short, ~1.4 cm per
         # 300 us of extra extension (measured: 2 cm at ~550 us).
         extension = max(0, REF_SEEK[2] - centered[1]) + max(0, REF_SEEK[3] - centered[2])
+        self._grasp_ctx = {"extension": extension, "area": before_area, "extra": 0, "roll": 0}
         extra_descent = int(round(max(0.0, min(60.0, (extension - 200) * 0.10))))
+        # Bias by what actually worked/failed at this extension before.
+        extra_descent = max(0, min(70, extra_descent + self._memory_extra(extension)))
         # Faces vs corners.  A cube repeats every 90 deg, so fold the measured
         # angle into -45..+45; when it is out of square by more than ~15 deg,
         # roll the wrist onto the DIAGONAL and clamp two opposite corners.
@@ -1408,6 +1458,7 @@ class AutoPickService:
                 target = rel - 45.0 * (1.0 if rel >= 0 else -1.0)
                 target = max(-GRASP_ROLL_MAX_DEG, min(GRASP_ROLL_MAX_DEG, target))
                 roll_offset = int(round(target * 7.4))
+        self._grasp_ctx.update({"extra": extra_descent, "roll": roll_offset})
         lift_pose = None
         for index, group in enumerate(REF_GRASP_FRONT):
             pose = {}
@@ -1486,6 +1537,12 @@ class AutoPickService:
             return self._freeze_and_grab()
         # Recheck passed: back up to the carry pose with the block.
         self._lift_in_stages(lift_pose)
+        try:
+            ctx = getattr(self, "_grasp_ctx", {}) or {}
+            self._remember(ctx.get("extension", 0), ctx.get("extra", 0),
+                          ctx.get("roll", 0), ctx.get("area", 0), True)
+        except Exception:
+            pass
         self._state = "done"
         self._message = "抓取成功（已回到抓取点复查，方块不在原位）"
 
