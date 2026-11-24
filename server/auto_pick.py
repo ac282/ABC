@@ -831,6 +831,8 @@ class AutoPickService:
                 raise
             return False
         self._camera_misses = 0
+        if not self._color_ok(det):
+            return False
         if self._ref_target_ok(det):
             return True
         area = float(det.get("area", 0))
@@ -975,13 +977,26 @@ class AutoPickService:
             self._move_joint(4, initial4 - self._pulse(4), 600)
         return False
 
+    def _color_ok(self, detection: dict) -> bool:
+        """Hard guard: only the SELECTED colour may ever be approached.
+
+        If a specific colour was requested (red/green/blue/yellow) a detection
+        of any other colour is rejected here, whatever path it came from.
+        """
+        if not detection or not detection.get("found"):
+            return False
+        want = self._color
+        if want in (None, "auto", "any", "自动"):
+            return True
+        return detection.get("color") == want
+
     def _plausible(self, detection: dict) -> bool:
         """Worth approaching?  Deliberately generous: a remote block is small.
 
         Shape and saturation already keep the room out, so anything that looks
         like a compact patch of the requested colour is taken seriously.
         """
-        if not detection.get("found"):
+        if not self._color_ok(detection):
             return False
         if float(detection.get("area", 0)) < SEARCH_BLOB_AREA:
             return False
@@ -1051,7 +1066,8 @@ class AutoPickService:
             if self._cancel.is_set():
                 raise AutoPickError("已停止")
             detection = self._detect()
-            if not detection.get("found"):
+            if not self._color_ok(detection):
+                # Another colour in the same frame must never be approached.
                 lost += 1
                 if lost >= 4:
                     self._message = "方块跟丢了"
