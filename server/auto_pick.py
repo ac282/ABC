@@ -1063,8 +1063,16 @@ class AutoPickService:
             self._last = detection
             cx, cy = detection.get("center", [0.5, 0.5])
             area = float(detection.get("area", 0))
-            err_x = cx - target_cx
-            err_y = cy - target_cy
+            # The camera sits ~9 cm behind/above the jaws, so the image point
+            # that puts the J AWS over a cube moves toward the frame centre as
+            # the cube gets farther away.  Scale the calibrated offset by the
+            # distance ratio (sqrt of the area ratio) -- this is the near-to-far
+            # derivation, not a fudge.
+            dist_ratio = max(0.85, min(1.6, (32554.0 / max(1500.0, area)) ** 0.5))
+            tx = 0.5 + (target_cx - 0.5) / dist_ratio
+            ty = 0.5 + (target_cy - 0.5) / dist_ratio
+            err_x = cx - tx
+            err_y = cy - ty
             if abs(err_x) > 0.06:
                 x_ok = False
             elif abs(err_x) < 0.045:
