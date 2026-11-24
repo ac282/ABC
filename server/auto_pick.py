@@ -1365,7 +1365,10 @@ class AutoPickService:
                 # Still not aligned.  If the block is in view, grab from where
                 # we are instead of bouncing the operator out with an error.
                 check = self._detect()
-                if check.get("found") and float(check.get("area", 0)) >= 1500:
+                # Only grab from here if the cube is roughly at the right
+                # distance; otherwise the jaws close far short of it (that is
+                # the "still a long way off" far-end case).
+                if check.get("found") and float(check.get("area", 0)) >= 0.55 * 32554.0:
                     self._last = check
                     self._message = "对准受限，直接尝试抓取"
                 else:
