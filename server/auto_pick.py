@@ -93,7 +93,7 @@ APPROACH_ELBOW_MIN = 1450
 APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
-GRIP_CLOSE_PULSE = 1760
+GRIP_CLOSE_PULSE = 1800
 # Roll the wrist (S5) so the jaws line up with the cube's faces.  Measured on
 # the block's min-area rectangle; a cube repeats every 90 deg, so the angle is
 # folded into -45..+45.  Only applies to clearly-sized, clearly-rotated cubes.
@@ -1424,6 +1424,10 @@ class AutoPickService:
             if index == 3:
                 # Squeeze a little harder than the factory value.
                 pose[6] = GRIP_CLOSE_PULSE
+                # Close 10 us lower than the "lower" group: the fingers then
+                # meet the cube's SIDES instead of pinching one flat face and
+                # letting it slip out.
+                pose[2] = max(500, pose[2] - 10)
             if index == 4:
                 # Lift in stages: one fast 800 us swing throws the block out.
                 lift_pose = dict(pose)
