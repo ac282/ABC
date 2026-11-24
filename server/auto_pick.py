@@ -1514,7 +1514,31 @@ class AutoPickService:
                 rel_angle -= 90.0
             if abs(rel_angle) > GRASP_CORNER_THRESHOLD_DEG:
                 # rotate onto the nearest diagonal of the cube
-                roll_offset = int(round((rel_angle - 45.0 * (1.0 if rel_angle >= 0 else -1.0)) * 7.4))
+                target_img = rel_angle - 45.0 * (1.0 if rel_angle >= 0 else -1.0)
+                # MEASURE the wrist-roll Jacobian instead of trusting a constant:
+                # nudge the wrist 10 deg, see how the measured edge angle moves,
+                # then solve for the exact roll that lands on the diagonal.
+                # (Same one-step Newton idea used for hand-eye servoing.)
+                probe_deg = 10.0
+                probe_us = int(round(probe_deg * 7.4))
+                try:
+                    s5_before = self._pulse(5)
+                    self.controller.set_bus_servo(5, max(700, min(2300, s5_before + probe_us)), 400)
+                    self._sleep(0.5)
+                    after = self._detect()
+                    if after.get("found") and after.get("edge_angle") is not None:
+                        a0 = float(self._last.get("edge_angle", base_angle))
+                        a1 = float(after["edge_angle"])
+                        delta = ((a1 - a0 + 45.0) % 90.0) - 45.0
+                        gain = delta / probe_deg if abs(delta) > 1.0 else 1.0
+                        gain = max(-3.0, min(3.0, gain))
+                        need_deg = (target_img - delta) / gain
+                        need_deg = max(-GRASP_ROLL_MAX_DEG, min(GRASP_ROLL_MAX_DEG, need_deg))
+                        roll_offset = int(round(need_deg * 7.4))
+                    else:
+                        roll_offset = int(round(target_img * 7.4))
+                except Exception:
+                    roll_offset = int(round(target_img * 7.4))
                 roll_offset = max(-300, min(300, roll_offset))
         # Every failed attempt rotates the grasp angle a little further
         # (0 -> 15 -> 30 -> 45 -> 60 -> 75 deg) so a block that slipped at one
