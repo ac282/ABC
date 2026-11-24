@@ -1424,6 +1424,26 @@ class AutoPickService:
                 # before group 6 closes.
                 self.controller.set_bus_servo(6, 1200, 400)
                 self._sleep(3.0)
+                # Rolling the wrist swings the jaws around its axis, so the cube
+                # drifts off the jaw centre -- that is how it ended up holding
+                # ONE corner.  Re-aim after the roll so both corners straddle it.
+                if roll_offset:
+                    for _ in range(4):
+                        probe = self._detect()
+                        if not probe.get("found"):
+                            break
+                        px, py = probe.get("center", [0.60, 0.55])
+                        dx, dy = px - 0.60, py - 0.55
+                        if abs(dx) <= 0.04 and abs(dy) <= 0.04:
+                            break
+                        if abs(dx) > 0.03:
+                            self._step_axis(1, max(-4.0, min(4.0, -dx * 40.0)), 340)
+                        probe = self._detect()
+                        if not probe.get("found"):
+                            break
+                        px, py = probe.get("center", [px, py])
+                        if abs(py - 0.55) > 0.03:
+                            self._step_axis(4, max(-4.0, min(4.0, -(py - 0.55) * 40.0)), 340)
             elif index == 3:
                 # Let the jaws settle, then prove the block came along before
                 # the big lift -- this is what used to report "done" over an
