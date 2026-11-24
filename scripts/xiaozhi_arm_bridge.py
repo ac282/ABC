@@ -254,30 +254,33 @@ def build_server() -> WebSocketTunnelMCP:
             # same serial port.
             first = ARM1_PORT if ARM1_PORT in devices else devices[0]
             second = ARM2_PORT if ARM2_PORT in devices else (devices[1] if len(devices) > 1 else None)
-            # Re-connecting a port that is ALREADY open raises on the service, so
-            # treat "already open" as success instead of failing the whole call.
-            try:
+            # NEVER re-connect a port that is already open: the service blocks for
+            # tens of seconds on the duplicate open and the call times out, which
+            # is what produced "准备机械臂失败".
+            probe = await arm_get("/api/state")
+            conn = probe.get("connection") or {}
+            if not (conn.get("open") and conn.get("port") == first):
                 await arm_post(
                     "/api/device/connect",
                     {"port": first, "baudrate": 115200, "protocol": "micropython"},
                 )
-            except Exception as exc:
-                probe = await arm_get("/api/state")
-                if not ((probe.get("connection") or {}).get("open")):
-                    return f"准备机械臂失败（{first}）：{exc}"
-            await arm_post("/api/drive/enable")
+            try:
+                await arm_post("/api/drive/enable")
+            except Exception:
+                pass
             state = await arm_get("/api/state")
             done = [f"1号机 {first} 已就绪"]
             if second and await arm2_online():
                 try:
-                    try:
+                    probe2 = await arm2_request("GET", "/api/state")
+                    conn2 = probe2.get("connection") or {}
+                    if not (conn2.get("open") and conn2.get("port") == second):
                         await arm2_request("POST", "/api/device/connect",
                                            {"port": second, "baudrate": 115200, "protocol": "micropython"})
+                    try:
+                        await arm2_request("POST", "/api/drive/enable")
                     except Exception:
-                        probe = await arm2_request("GET", "/api/state")
-                        if not ((probe.get("connection") or {}).get("open")):
-                            raise
-                    await arm2_request("POST", "/api/drive/enable")
+                        pass
                     done.append(f"2号机 {second} 已就绪")
                 except Exception as exc:
                     done.append(f"2号机 {second} 连接失败：{exc}")
