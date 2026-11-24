@@ -1082,9 +1082,12 @@ class AutoPickService:
                 y_ok = True
             # Require the cube to be properly CLOSE before grasping: 0.82 used
             # to accept a block that was only just within reach ("刚刚够得着").
-            if area < 0.82 * target_area or area > SIZE_MAX_RATIO * target_area:
+            # 0.82 accepted far blocks that were only just within reach (jaws
+            # stopped short); 0.92 was too tight for near blocks.  0.88 is the
+            # middle that still lets the extended arm settle before closing.
+            if area < 0.88 * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
-            elif 0.82 * target_area <= area <= 1.75 * target_area:
+            elif 0.88 * target_area <= area <= 1.65 * target_area:
                 size_ok = True
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
