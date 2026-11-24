@@ -131,13 +131,14 @@ COLOR_ALIASES = {
     "yellow": "yellow", "黄": "yellow", "黄色": "yellow",
     "auto": "auto", "any": "auto", "自动": "auto",
 }
-TARGET_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_target.json"
-MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
+DATA_DIR = Path(os.environ.get("AXIS_DATA_DIR") or (Path(__file__).resolve().parents[1] / "data"))
+TARGET_FILE = DATA_DIR / "auto_target.json"
+MARK_FILE = DATA_DIR / "auto_mark.json"
 # Learned jaw point: every SUCCESSFUL grasp stores where the cube sat in the
 # frame at the moment of closing plus its apparent area.  The camera-to-jaw
 # offset projects differently near vs far, so one sample per distance is kept
 # and the closest one is used as the aim point (replaces hard-coded 0.60/0.55).
-JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
+JAW_POINT_FILE = DATA_DIR / "jaw_point.json"
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
 # Defaults; a one-point calibration replaces them with the image position of
