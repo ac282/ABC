@@ -1009,6 +1009,10 @@ class AutoPickService:
         height = bbox[3] - bbox[1]
         if height <= 0 or not (0.45 <= width / height <= 2.2):
             return False
+        # A real cube face is close to square; a thin sliver is not graspable.
+        squareness = detection.get("squareness")
+        if squareness is not None and float(squareness) < 0.72:
+            return False
         return True
 
     def _pulse_for(self, channel: int, degrees: float) -> int:

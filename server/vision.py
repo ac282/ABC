@@ -278,6 +278,9 @@ def detect_color(frame: bytes, color: str, min_fill: float = 0.28, max_area_frac
         "angle": angle,
         "edge_angle": edge_angle,
         "edges": edges,
+        # 1.0 = perfect square face; below ~0.75 the blob is a partial face or a
+        # sliver seen at an angle and is not safe to grasp by its edges.
+        "squareness": round(min(edges) / max(edges), 3) if edges and max(edges) > 0 else 0.0,
         "size": [width, height],
     }
     if fill < min_fill or area > width * height * max_area_fraction:
