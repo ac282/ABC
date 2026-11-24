@@ -93,7 +93,9 @@ APPROACH_ELBOW_MIN = 1350
 APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
 # Close harder than the factory 1700: blocks used to slip out during the lift.
-GRIP_CLOSE_PULSE = 1760
+# Softer clamp: at 1760 the jaws could catch a cube EDGE and flick it across the
+# table.  1700 still holds the cube but no longer launches it.
+GRIP_CLOSE_PULSE = 1700
 # Face-on cube -> grip the two faces (verified).  A cube standing at an angle
 # slips when pinched by one face, so roll the wrist onto its DIAGONAL and clamp
 # two opposite corners instead.  Either diagonal is equivalent, so the sign of
@@ -1545,7 +1547,14 @@ class AutoPickService:
                 if roll_offset:
                     pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
-                # Squeeze a little harder than the factory value.
+                # Two-stage close: a gentle first contact (1560) lets the jaws
+                # settle against the cube without shoving it, then the group
+                # closes to the working force.
+                try:
+                    self.controller.set_bus_servo(6, 1560, 350)
+                    self._sleep(0.35)
+                except Exception:
+                    pass
                 pose[6] = GRIP_CLOSE_PULSE
             if index == 4:
                 # Lift in stages: one fast 800 us swing throws the block out.
