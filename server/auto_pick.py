@@ -1157,11 +1157,11 @@ class AutoPickService:
                 # out of the frame while the arm drives forward.
                 if abs(err_x) >= abs(err_y):
                     self._message = "先对准左右"
-                    if not self._step_axis(1, max(-9.0, min(9.0, -err_x * 65.0)), 250):
+                    if not self._step_axis(1, max(-6.0, min(6.0, -err_x * 45.0)), 360):
                         x_stuck += 1
                 else:
                     self._message = "先对准上下"
-                    if not self._step_axis(4, max(-9.0, min(9.0, -err_y * 65.0)), 250):
+                    if not self._step_axis(4, max(-6.0, min(6.0, -err_y * 46.0)), 360):
                         y_stuck += 1
                 continue
             if not size_ok and area < 0.82 * target_area:
@@ -1193,21 +1193,21 @@ class AutoPickService:
                     {"channel": 2, "pulse": max(APPROACH_SHOULDER_MIN, self._pulse_for(2, -5.0 if far else -3.5))},
                     {"channel": 3, "pulse": max(APPROACH_ELBOW_MIN, self._pulse_for(3, -7.0 if far else -5.0))},
                 ], 420)
-                self._sleep(0.45)
+                self._sleep(0.18)
                 if previous and area < previous * 1.03:
                     stall += 1
                 else:
                     stall = 0
                 previous = area
                 self._message = f"正在慢慢靠近方块（面积 {int(area)}）"
-                self._sleep(0.5)
+                self._sleep(0.15)
                 continue
             if not x_ok:
                 # Gains come from a measured image Jacobian: a 4 deg base move
                 # shifts the block by 0.09 in x, so 45 deg per unit error.
                 self._message = "慢慢校准左右"
                 _mx = self._adaptive_gain("x", err_x)
-                if not self._step_axis(1, max(-8.0, min(8.0, -err_x * 62.0 * _mx)), 240):
+                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0 * _mx)), 320):
                     x_stuck += 1
                 continue
             if not y_ok:
@@ -1217,12 +1217,12 @@ class AutoPickService:
                     # is the "adjust the angle instead of giving up" path.
                     self._message = "腕部到限位，用大臂校准上下"
                     _my2 = self._adaptive_gain("y", err_y)
-                    if not self._step_axis(2, max(-6.0, min(6.0, -err_y * 80.0 * _my2)), 290):
+                    if not self._step_axis(2, max(-4.0, min(4.0, -err_y * 60.0 * _my2)), 380):
                         y_stuck += 1
                 else:
                     self._message = "慢慢校准上下"
                     _my = self._adaptive_gain("y", err_y)
-                    if not self._step_axis(4, max(-8.0, min(8.0, -err_y * 62.0 * _my)), 240):
+                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0 * _my)), 340):
                         y_stuck += 1
                 continue
             if area > SIZE_MAX_RATIO * target_area:
@@ -1230,10 +1230,10 @@ class AutoPickService:
                     {"channel": 2, "pulse": self._pulse_for(2, 3.0)},
                     {"channel": 3, "pulse": self._pulse_for(3, 2.0)},
                 ], 380)
-                self._sleep(0.5)
+                self._sleep(0.18)
                 self._message = f"退远一点（面积 {int(area)}）"
                 continue
-            self._sleep(0.4)
+            self._sleep(0.12)
         # Out of iterations.  Only grasp from here if the block really is
         # aligned -- a blind grab is what produced the air picks.
         final = self._detect()
