@@ -1746,10 +1746,14 @@ class AutoPickService:
             self._grasp_depth_offset = min(100, getattr(self, "_grasp_depth_offset", 0) + 20)
             # ... and it also rotates the grasp angle for the next attempt.
             self._grasp_roll_override = (getattr(self, "_grasp_roll_override", 0) + 15) % 90
-            if self._retry_depth > 5:
-                self._state = "error"
-                self._message = "多次重抓仍抓空，请把方块摆正或检查夹爪"
-                raise AutoPickError(self._message)
+            if self._retry_depth > 8:
+                # Do not give up: go all the way back to the home pose and run
+                # the whole pick again (the operator can always press stop).
+                self._retry_depth = 0
+                self._grasp_depth_offset = 0
+                self._grasp_roll_override = 0
+                self._message = "多次没抓到，回正重新找方块再抓"
+                return self._freeze_and_grab(home=True)
             reason = "方块被推开了" if result == "moved" else "方块还在原位"
             # Retry IN PLACE -- no homing, no re-search from scratch.  The arm is
             # already standing over the cube; just re-aim with the next angle.
