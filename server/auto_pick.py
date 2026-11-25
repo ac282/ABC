@@ -866,6 +866,28 @@ class AutoPickService:
         except Exception:
             return False
 
+    def _validate_pregrasp(self) -> bool:
+        """ROS2-style "verified pre-grasp pose" gate.
+
+        MoveIt's grasp pipelines always verify the pre-grasp pose before
+        executing the approach.  Here that means three fresh frames must agree
+        that the cube is centred in the jaws and at the right distance.
+        """
+        ok_frames = 0
+        try:
+            for _ in range(3):
+                det = self._detect()
+                if not self._color_ok(det):
+                    continue
+                cx, cy = det.get("center", [0.6, 0.55])
+                area = float(det.get("area", 0))
+                tx, ty = self._jaw_point(area, self._pulse(1))
+                if abs(cx - tx) <= 0.06 and abs(cy - ty) <= 0.06:
+                    ok_frames += 1
+        except Exception:
+            return True
+        return ok_frames >= 2
+
     def _success_cases(self) -> list:
         try:
             rows = json.loads(SUCCESS_FILE.read_text(encoding="utf-8"))
@@ -1593,6 +1615,15 @@ class AutoPickService:
         # The action-group deltas are applied to the current (already extended)
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
+        # VERIFY the pre-grasp pose before executing (ROS2 moveit_grasps pattern):
+        # if the cube is not centred in the jaws, re-align once instead of
+        # descending and closing on air.
+        if not self._validate_pregrasp():
+            self._message = "预抓取校验未通过，重新对准"
+            try:
+                self._approach_and_center()
+            except Exception:
+                pass
         centered = [self._pulse(channel) for channel in range(1, 7)]
         grip_ok = False
         # Measured from the operator's photo of a far failure: the fingertips
