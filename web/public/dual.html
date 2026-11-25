@@ -54,9 +54,26 @@ ARMS.forEach(a=>{
   head.append(dot, el('b',null,'机械臂 '+a.id), el('span','tag', a.port+' · '+a.cam.replace('http://127.0.0.1:','')));
   const view = el('div','view');
   const img = el('img'); img.alt='相机'; img.src=a.cam;
-  const box = el('div','box');
   const badge = el('div','badge','LIVE');
-  view.append(img, box, badge);
+  // SVG overlay: polygon through the four detected corners + a dot on each one
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS,'svg');
+  svg.setAttribute('viewBox','0 0 640 480');
+  svg.setAttribute('preserveAspectRatio','xMidYMid meet');
+  svg.style.position='absolute'; svg.style.left='0'; svg.style.top='0';
+  svg.style.width='100%'; svg.style.height='100%'; svg.style.pointerEvents='none';
+  const poly = document.createElementNS(svgNS,'polygon');
+  poly.setAttribute('fill','rgba(255,66,48,0.10)');
+  poly.setAttribute('stroke','#ff4230');
+  poly.setAttribute('stroke-width','2');
+  const dots = [0,1,2,3].map(()=>{
+    const c = document.createElementNS(svgNS,'circle');
+    c.setAttribute('r','3.5'); c.setAttribute('fill','#ff4230');
+    c.setAttribute('stroke','#fff'); c.setAttribute('stroke-width','1');
+    return c;
+  });
+  svg.append(poly, ...dots);
+  view.append(img, svg, badge);
   const bar = el('div','bar');
   const btnConn = el('button',null,'连接 '+a.port);
   const btnDrive = el('button',null,'使能驱动');
@@ -103,19 +120,24 @@ ARMS.forEach(a=>{
       if(last.found) line += '\n识别: '+last.color+'  面积 '+last.area+'  中心 '+last.center.map(v=>v.toFixed(2)).join(',');
       if(s.busServos && s.busServos.pulses) line += '\n脉宽: '+s.busServos.pulses.join(' / ');
       stat.textContent = line;
-      // overlay
-      if(last.found && last.bbox && img.naturalWidth){
-        const [x0,y0,x1,y1]=last.bbox;
-        box.style.display='block';
-        box.style.left=(100*x0/img.naturalWidth)+'%'; box.style.top=(100*y0/img.naturalHeight)+'%';
-        box.style.width=(100*(x1-x0)/img.naturalWidth)+'%'; box.style.height=(100*(y1-y0)/img.naturalHeight)+'%';
-      } else { box.style.display='none'; }
+      // overlay: exact four-corner polygon from the detector
+      const pts = last.found && last.polygon && last.polygon.length===4 ? last.polygon : null;
+      if(pts){
+        poly.setAttribute('points', pts.map(p=>p.join(',')).join(' '));
+        poly.style.display='';
+        pts.forEach((p,i)=>{ dots[i].setAttribute('cx',p[0]); dots[i].setAttribute('cy',p[1]); dots[i].style.display=''; });
+      } else {
+        poly.style.display='none';
+        dots.forEach(d=>{ d.style.display='none'; });
+      }
       btnGo.className = 'go'+(st.state==='running'||st.state==='searching'?' on':'');
     }catch(e){ dot.className='dot'; stat.textContent='后端未响应 ('+a.api+')'; }
   }, 500);
 
   // snapshot polling keeps both halves live without MJPEG proxy
-  setInterval(()=>{ img.src = a.cam + '?t=' + Date.now(); }, 250);
+  // The server serves only the LATEST jpeg, so polling faster cannot build a
+  // backlog -- it just cuts the visible delay.
+  setInterval(()=>{ img.src = a.cam + '?t=' + Date.now(); }, 110);
 });
 </script>
 </body>
