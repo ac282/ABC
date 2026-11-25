@@ -1644,8 +1644,13 @@ class AutoPickService:
         # 1080 floor reaches the cube's body while keeping ~1.5 cm clearance.
         # Height-driven depth: 1 cm of measured gap needs ~6 us of shoulder
         # travel on this arm (7.4 us/deg, ~0.8 cm/deg at grasp extension).
+        # ARM-LENGTH GEOMETRY: with the arm at ~25 cm radius, 1 deg of shoulder
+        # travel is ~0.4 cm, and 1 deg is 7.4 us -> ~18 us per cm of height.
+        # The old coefficient (6) under-compensated by 3x, so far grasps kept
+        # closing in the air above the cube.
         _h = float(getattr(self, "_height_gap_cm", 0.0) or 0.0)
-        far_extra = int(min(110, max(0, round(80 + (_h - 2.0) * 6.0)))) if far_grasp else 0
+        _per_cm = 17.0
+        far_extra = int(max(0, min(120, round(_h * _per_cm)))) if _h > 1.0 else 0
         grasp_shoulder_floor = 1080 if far_grasp else 1150
         # The second photo shows the height is now right but the jaws stop
         # ~5 cm BEHIND the cube.  A far-only forward translation fixes that:
