@@ -1676,8 +1676,12 @@ class AutoPickService:
             if rel_angle > 45.0:
                 rel_angle -= 90.0
             if abs(rel_angle) > GRASP_CORNER_THRESHOLD_DEG:
-                # rotate onto the nearest diagonal of the cube
-                roll_offset = int(round((rel_angle - 45.0 * (1.0 if rel_angle >= 0 else -1.0)) * 7.4))
+                # Align the jaws with the cube's FACES (roll = measured face
+                # angle).  Rolling to the diagonal every time made the gripper
+                # "always grab the same way" and miss cubes that were square-on
+                # or only slightly turned.  The diagonal is still tried as a
+                # fallback through the retry ladder (+15 deg per failure).
+                roll_offset = int(round(rel_angle * 7.4))
                 roll_offset = max(-300, min(300, roll_offset))
         # Every failed attempt rotates the grasp angle a little further
         # (0 -> 15 -> 30 -> 45 -> 60 -> 75 deg) so a block that slipped at one
