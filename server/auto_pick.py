@@ -134,6 +134,9 @@ COLOR_ALIASES = {
     "auto": "auto", "any": "auto", "自动": "auto",
 }
 TARGET_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_target.json"
+# Success archive: the pose and depth of grasps that actually lifted a cube.
+# The next grasp of a similar size starts from what worked last time.
+SUCCESS_FILE = TARGET_FILE.parent / "grasp_success.json"
 MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
 # Learned jaw point: every SUCCESSFUL grasp stores where the cube sat in the
 # frame at the moment of closing plus its apparent area.  The camera-to-jaw
@@ -863,6 +866,37 @@ class AutoPickService:
         except Exception:
             return False
 
+    def _success_cases(self) -> list:
+        try:
+            rows = json.loads(SUCCESS_FILE.read_text(encoding="utf-8"))
+            return rows if isinstance(rows, list) else []
+        except Exception:
+            return []
+
+    def _success_hint(self, area: float) -> dict:
+        """Depth offset that worked before at a similar apparent size."""
+        rows = self._success_cases()
+        if not rows or area <= 0:
+            return {}
+        best = min(rows, key=lambda r: abs(float(r.get("area", 1)) - area))
+        if abs(float(best.get("area", 1)) - area) > 0.20 * max(1.0, area):
+            return {}
+        return best
+
+    def _remember_success(self, area: float, extra: int, centered: list) -> None:
+        rows = self._success_cases()[-39:]
+        rows.append({
+            "area": int(area),
+            "extra": int(extra),
+            "s2": int(centered[1]) if len(centered) > 1 else 0,
+            "s3": int(centered[2]) if len(centered) > 2 else 0,
+        })
+        try:
+            SUCCESS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            SUCCESS_FILE.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+
     def _remember_found_base(self) -> None:
         try:
             self._last_found_base = int(self._pulse(1))
@@ -1568,7 +1602,9 @@ class AutoPickService:
         # ordinary near grasp (area ~0.85-0.95) is misread as "far" and gets the
         # deep descent, which props the arm up on the table.
         far_grasp = before_area < 0.70 * 32554.0
-        far_extra = 120 if far_grasp else 0
+        # Reuse the depth that actually worked for a block of this size before.
+        _hint = self._success_hint(before_area)
+        far_extra = int(_hint.get("extra", 120 if far_grasp else 0)) if _hint else (120 if far_grasp else 0)
         grasp_shoulder_floor = 1000 if far_grasp else 1150
         # The second photo shows the height is now right but the jaws stop
         # ~5 cm BEHIND the cube.  A far-only forward translation fixes that:
@@ -1760,6 +1796,10 @@ class AutoPickService:
             self._message = (f"{reason}：推测角度偏差，换到 "
                              f"{getattr(self, '_grasp_roll_override', 0)}° 再试（第{self._retry_depth}次）")
             return self._freeze_and_grab(home=False)
+        try:
+            self._remember_success(before_area, far_extra, centered)
+        except Exception:
+            pass
         # Recheck passed: learn where the cube sat for this distance, so the
         # next grasp of a similar distance aims straight at that point.
         try:
