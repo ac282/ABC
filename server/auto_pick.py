@@ -1209,11 +1209,11 @@ class AutoPickService:
             target_cx, target_cy = self._jaw_point(area, self._pulse(1))
             err_x = cx - target_cx
             err_y = cy - target_cy
-            if abs(err_x) > 0.06:
+            if abs(err_x) > 0.045:
                 x_ok = False
             elif abs(err_x) < 0.045:
                 x_ok = True
-            if abs(err_y) > 0.06:
+            if abs(err_y) > 0.045:
                 y_ok = False
             elif abs(err_y) < 0.045:
                 y_ok = True
@@ -1229,14 +1229,14 @@ class AutoPickService:
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
             if (x_ok and y_ok and size_ok
-                    and (x_stuck >= 2 or abs(err_x) <= 0.06)
-                    and (y_stuck >= 2 or abs(err_y) <= 0.06)):
+                    and (x_stuck >= 2 or abs(err_x) <= 0.045)
+                    and (y_stuck >= 2 or abs(err_y) <= 0.045)):
                 # Three fresh frames at the same pose before closing the jaws.
                 confirmed += 1
                 if confirmed >= 3:
                     self._message = "已对准抓取位置"
                     return True
-                self._sleep(0.4)
+                self._sleep(0.22)
                 continue
             confirmed = 0
             # One small action per frame: extend, or base, or wrist.  Two joints
@@ -1251,11 +1251,11 @@ class AutoPickService:
                 # out of the frame while the arm drives forward.
                 if abs(err_x) >= abs(err_y):
                     self._message = "先对准左右"
-                    if not self._step_axis(1, max(-6.0, min(6.0, -err_x * 45.0)), 360):
+                    if not self._step_axis(1, max(-7.0, min(7.0, -err_x * 55.0)), 230):
                         x_stuck += 1
                 else:
                     self._message = "先对准上下"
-                    if not self._step_axis(4, max(-6.0, min(6.0, -err_y * 46.0)), 360):
+                    if not self._step_axis(4, max(-7.0, min(7.0, -err_y * 55.0)), 230):
                         y_stuck += 1
                 continue
             if not size_ok and area < 0.82 * target_area:
@@ -1300,7 +1300,7 @@ class AutoPickService:
                 # Gains come from a measured image Jacobian: a 4 deg base move
                 # shifts the block by 0.09 in x, so 45 deg per unit error.
                 self._message = "慢慢校准左右"
-                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0)), 320):
+                if not self._step_axis(1, max(-7.0, min(7.0, -err_x * 55.0)), 220):
                     x_stuck += 1
                 continue
             if not y_ok:
@@ -1309,11 +1309,11 @@ class AutoPickService:
                     # picture vertically too (measured -0.067 per 4 deg).  This
                     # is the "adjust the angle instead of giving up" path.
                     self._message = "腕部到限位，用大臂校准上下"
-                    if not self._step_axis(2, max(-4.0, min(4.0, -err_y * 60.0)), 380):
+                    if not self._step_axis(2, max(-6.0, min(6.0, -err_y * 70.0)), 260):
                         y_stuck += 1
                 else:
                     self._message = "慢慢校准上下"
-                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0)), 340):
+                    if not self._step_axis(4, max(-7.0, min(7.0, -err_y * 55.0)), 230):
                         y_stuck += 1
                 continue
             if area > SIZE_MAX_RATIO * target_area:
@@ -1738,7 +1738,7 @@ class AutoPickService:
                 # Group 5 has lowered and opened the jaws.  Hold open for 3 s
                 # before group 6 closes.
                 self.controller.set_bus_servo(6, 1200, 400)
-                self._sleep(3.0)
+                self._sleep(1.4)
                 # Rolling the wrist swings the jaws around its axis, so the cube
                 # drifts off centre; re-aim or only ONE corner ends up between
                 # the fingers.
