@@ -138,6 +138,8 @@ MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
 # offset projects differently near vs far, so one sample per distance is kept
 # and the closest one is used as the aim point (replaces hard-coded 0.60/0.55).
 JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
+# Learned grasp angles per size band: {"a3": {"0": [ok, bad], "15": [..]}}
+LEARN_FILE = Path(__file__).resolve().parents[1] / "data" / "grasp_learn.json"
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
 # Defaults; a one-point calibration replaces them with the image position of
@@ -1227,6 +1229,43 @@ class AutoPickService:
         self._message = "对不准方块"
         return False
 
+    def _learn_rows(self) -> dict:
+        try:
+            data = json.loads(LEARN_FILE.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _learn_record(self, band: int, angle: int, ok: bool) -> None:
+        data = self._learn_rows()
+        row = data.setdefault(f"a{band}", {})
+        entry = row.setdefault(str(int(angle) % 90), [0, 0])
+        entry[0 if ok else 1] += 1
+        try:
+            LEARN_FILE.parent.mkdir(parents=True, exist_ok=True)
+            LEARN_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _learn_next_angle(self, band: int, failed_angle: int) -> int:
+        row = self._learn_rows().get(f"a{band}") or {}
+        scored = []
+        for key, val in row.items():
+            if not isinstance(val, list) or len(val) != 2:
+                continue
+            try:
+                ang = int(key)
+            except Exception:
+                continue
+            ok, bad = int(val[0]), int(val[1])
+            if ang == int(failed_angle) % 90 or bad > ok:
+                continue
+            scored.append((ok * 2 - bad, ang))
+        if scored:
+            scored.sort(reverse=True)
+            return scored[0][1]
+        return (int(failed_angle) + 15) % 90
+
     def _jaw_samples(self) -> list:
         try:
             rows = json.loads(JAW_POINT_FILE.read_text(encoding="utf-8"))
@@ -1633,12 +1672,23 @@ class AutoPickService:
             # grasp again, a little deeper each time.
             self._retry_depth = getattr(self, "_retry_depth", 0) + 1
             self._grasp_depth_offset = min(100, getattr(self, "_grasp_depth_offset", 0) + 20)
-            # ... and it also rotates the grasp angle for the next attempt.
-            self._grasp_roll_override = (getattr(self, "_grasp_roll_override", 0) + 15) % 90
-            if self._retry_depth > 5:
-                self._state = "error"
-                self._message = "多次重抓仍抓空，请把方块摆正或检查夹爪"
-                raise AutoPickError(self._message)
+            # LEARN: this angle failed at this size -> remember it, then pick the
+            # next angle from the table (never try a known-bad one twice in a row).
+            try:
+                band = int(max(0.0, before_area) // 8000)
+                self._learn_record(band, int(getattr(self, "_grasp_roll_override", 0)), False)
+                nxt = self._learn_next_angle(band, int(getattr(self, "_grasp_roll_override", 0)))
+            except Exception:
+                nxt = (getattr(self, "_grasp_roll_override", 0) + 15) % 90
+            self._grasp_roll_override = nxt
+            if self._retry_depth > 8:
+                # Never end on an empty gripper: go home and run the whole pick
+                # again (the operator can always press stop).
+                self._retry_depth = 0
+                self._grasp_depth_offset = 0
+                self._grasp_roll_override = 0
+                self._message = "多次没抓到，回正重新找方块再抓"
+                return self._freeze_and_grab(home=True)
             reason = "方块被推开了" if result == "moved" else "方块还在原位"
             # Retry IN PLACE -- no homing, no re-search from scratch.  The arm is
             # already standing over the cube; just re-aim with the next angle.
@@ -1653,7 +1703,13 @@ class AutoPickService:
                 self._remember_jaw_point(before_area, last["center"][0], last["center"][1])
         except Exception:
             pass
-        # Recheck passed: reset the learned tweaks and carry the block.
+        # Recheck passed: remember that this angle WORKS at this size, then
+        # reset the tweaks and carry the block.
+        try:
+            self._learn_record(int(max(0.0, before_area) // 8000),
+                               int(getattr(self, "_grasp_roll_override", 0)), True)
+        except Exception:
+            pass
         self._grasp_roll_override = 0
         self._lift_in_stages(lift_pose)
         self._state = "done"
