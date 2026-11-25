@@ -141,6 +141,7 @@ MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
 JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
 # Learned grasp angles per size band: {"a3": {"0": [ok, bad], "15": [..]}}
 LEARN_FILE = Path(__file__).resolve().parents[1] / "data" / "grasp_learn.json"
+SUCCESS_FILE = Path(__file__).resolve().parents[1] / "data" / "grasp_success.json"
 # Where each colour is dropped after a successful pick.  Teachable: jog the arm
 # to the spot and POST /api/auto/place-teach {"color":"red"} to store it.
 PLACE_FILE = Path(__file__).resolve().parents[1] / "data" / "place_poses.json"
@@ -1004,6 +1005,32 @@ class AutoPickService:
             self._move_joint(4, initial4 - self._pulse(4), 600)
         return False
 
+    def _success_rows(self) -> list:
+        try:
+            rows = json.loads(SUCCESS_FILE.read_text(encoding="utf-8"))
+            return rows if isinstance(rows, list) else []
+        except Exception:
+            return []
+
+    def _success_hint(self, area: float) -> dict:
+        """Full successful configuration from a grasp of a similar size."""
+        rows = self._success_rows()
+        if not rows or area <= 0:
+            return {}
+        best = min(rows, key=lambda r: abs(float(r.get("area", 1)) - area))
+        if abs(float(best.get("area", 1)) - area) > 0.15 * max(1.0, area):
+            return {}
+        return best
+
+    def _remember_success(self, record: dict) -> None:
+        rows = self._success_rows()[-59:]
+        rows.append(record)
+        try:
+            SUCCESS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            SUCCESS_FILE.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+
     def _color_ok(self, detection: dict) -> bool:
         """Hard guard: only the SELECTED colour may ever be approached.
 
@@ -1668,6 +1695,16 @@ class AutoPickService:
         # the height estimate was slightly optimistic.
         _per_cm = 12.0
         far_extra = int(max(0, min(85, round(_h * _per_cm)))) if _h > 1.5 else 0
+        # Learned from previous SUCCESSES: a cube of this apparent size was
+        # grasped with a known depth/angle.  Use that configuration first.
+        _hint = self._success_hint(before_area)
+        if _hint:
+            try:
+                far_extra = int(_hint.get("depth_us", far_extra))
+                self._message = ("复用成功案例：深度 " + str(far_extra) + " µs / 角度 "
+                                 + str(_hint.get("roll_deg", 0)) + "°")
+            except Exception:
+                pass
         grasp_shoulder_floor = 1110 if far_grasp else 1150
         # The second photo shows the height is now right but the jaws stop
         # ~5 cm BEHIND the cube.  A far-only forward translation fixes that:
@@ -1866,6 +1903,23 @@ class AutoPickService:
             last = self._last or {}
             if last.get("found") and last.get("center"):
                 self._remember_jaw_point(before_area, last["center"][0], last["center"][1])
+        except Exception:
+            pass
+        # Recheck passed: archive the FULL configuration that actually worked.
+        try:
+            _cx, _cy = (self._last or {}).get("center", [0.0, 0.0])
+            self._remember_success({
+                "area": int(before_area),
+                "cx": round(float(_cx), 3),
+                "cy": round(float(_cy), 3),
+                "base": int(centered[0]),
+                "s2": int(centered[1]),
+                "s3": int(centered[2]),
+                "s4": int(centered[3]),
+                "height_cm": round(float(getattr(self, "_height_gap_cm", 0.0) or 0.0), 1),
+                "roll_deg": int(getattr(self, "_grasp_roll_override", 0)),
+                "depth_us": int(far_extra),
+            })
         except Exception:
             pass
         # Recheck passed: remember that this angle WORKS at this size, then
