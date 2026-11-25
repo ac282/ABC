@@ -851,6 +851,15 @@ class AutoPickService:
         self._camera_misses = 0
         if not self._color_ok(det):
             return False
+        # Do not hunt again where we already DROPPED a cube: that spot is the
+        # "done" area, and picking the placed cube would loop forever.
+        try:
+            if self._color not in (None, "auto", "any", "自动"):
+                drop_base = int(self.place_pose(self._color).get("1", -9999))
+                if abs(int(self._pulse(1)) - drop_base) <= 210:
+                    return False
+        except Exception:
+            pass
         if self._ref_target_ok(det):
             return True
         area = float(det.get("area", 0))
@@ -1130,7 +1139,7 @@ class AutoPickService:
                     and (y_stuck >= 2 or abs(err_y) <= 0.06)):
                 # Three fresh frames at the same pose before closing the jaws.
                 confirmed += 1
-                if confirmed >= 3:
+                if confirmed >= 2:
                     self._message = "已对准抓取位置"
                     return True
                 self._sleep(0.4)
@@ -1148,11 +1157,11 @@ class AutoPickService:
                 # out of the frame while the arm drives forward.
                 if abs(err_x) >= abs(err_y):
                     self._message = "先对准左右"
-                    if not self._step_axis(1, max(-6.0, min(6.0, -err_x * 45.0)), 360):
+                    if not self._step_axis(1, max(-9.0, min(9.0, -err_x * 65.0)), 250):
                         x_stuck += 1
                 else:
                     self._message = "先对准上下"
-                    if not self._step_axis(4, max(-6.0, min(6.0, -err_y * 46.0)), 360):
+                    if not self._step_axis(4, max(-9.0, min(9.0, -err_y * 65.0)), 250):
                         y_stuck += 1
                 continue
             if not size_ok and area < 0.82 * target_area:
@@ -1198,7 +1207,7 @@ class AutoPickService:
                 # shifts the block by 0.09 in x, so 45 deg per unit error.
                 self._message = "慢慢校准左右"
                 _mx = self._adaptive_gain("x", err_x)
-                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0 * _mx)), 320):
+                if not self._step_axis(1, max(-8.0, min(8.0, -err_x * 62.0 * _mx)), 240):
                     x_stuck += 1
                 continue
             if not y_ok:
@@ -1208,12 +1217,12 @@ class AutoPickService:
                     # is the "adjust the angle instead of giving up" path.
                     self._message = "腕部到限位，用大臂校准上下"
                     _my2 = self._adaptive_gain("y", err_y)
-                    if not self._step_axis(2, max(-4.0, min(4.0, -err_y * 60.0 * _my2)), 380):
+                    if not self._step_axis(2, max(-6.0, min(6.0, -err_y * 80.0 * _my2)), 290):
                         y_stuck += 1
                 else:
                     self._message = "慢慢校准上下"
                     _my = self._adaptive_gain("y", err_y)
-                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0 * _my)), 340):
+                    if not self._step_axis(4, max(-8.0, min(8.0, -err_y * 62.0 * _my)), 240):
                         y_stuck += 1
                 continue
             if area > SIZE_MAX_RATIO * target_area:
