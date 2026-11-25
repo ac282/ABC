@@ -1729,7 +1729,12 @@ class AutoPickService:
         if _hint:
             try:
                 far_extra = int(_hint.get("depth_us", far_extra))
-                self._message = ("复用成功案例：深度 " + str(far_extra) + " µs")
+                # Also start from the ANGLE that worked at this size last time.
+                _learned_roll = int(_hint.get("roll_deg", 0)) % 90
+                if _learned_roll:
+                    self._grasp_roll_override = _learned_roll
+                self._message = ("复用成功案例：深度 " + str(far_extra)
+                                 + " µs / 角度 " + str(_learned_roll) + "°")
             except Exception:
                 pass
         else:
