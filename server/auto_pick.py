@@ -1265,6 +1265,22 @@ class AutoPickService:
         hist[axis] = err
         return mult
 
+    def _colour_remaining(self, color: str) -> bool:
+        """True if another cube of this colour is still on the table."""
+        try:
+            self._state = "checking"
+            self._message = "检查桌面上还有没有同类方块"
+            det = self._detect()
+            if self._color_ok(det) and float(det.get("area", 0)) >= 800:
+                return True
+            self._focus_holdoff = 0.0
+            for edge in (SEARCH_BASE_MAX, SEARCH_BASE_MIN):
+                if self._pan_base(edge, 0, "检查桌面"):
+                    return True
+            return False
+        except Exception:
+            return False
+
     def _place_poses(self) -> dict:
         try:
             data = json.loads(PLACE_FILE.read_text(encoding="utf-8"))
@@ -1809,11 +1825,24 @@ class AutoPickService:
         except Exception:
             pass
         self._grasp_roll_override = 0
-        # Place the cube at its colour-specific drop spot before finishing.
+        # Check the table BEFORE placing: more of this colour -> drop this one
+        # and immediately go for the next; none left -> drop and finish.
+        _colour = self._color if self._color not in (None, "auto", "any", "自动") else "red"
         try:
-            self._place_block(self._color if self._color not in (None, "auto", "any", "自动") else "red")
+            more_left = self._colour_remaining(_colour)
+        except Exception:
+            more_left = False
+        try:
+            self._place_block(_colour)
         except Exception:
             pass
+        if more_left:
+            self._message = "还有同类方块，放下后继续抓"
+            self._lift_in_stages(lift_pose)
+            self._retry_depth = 0
+            self._grasp_depth_offset = 0
+            self._grasp_roll_override = 0
+            return self._freeze_and_grab(home=True)
         self._lift_in_stages(lift_pose)
         self._state = "done"
         self._message = "抓取成功（已回到抓取点复查，方块不在原位）"
