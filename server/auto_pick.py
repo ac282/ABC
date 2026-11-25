@@ -1658,9 +1658,11 @@ class AutoPickService:
         # The old coefficient (6) under-compensated by 3x, so far grasps kept
         # closing in the air above the cube.
         _h = float(getattr(self, "_height_gap_cm", 0.0) or 0.0)
-        _per_cm = 17.0
-        far_extra = int(max(0, min(120, round(_h * _per_cm)))) if _h > 1.0 else 0
-        grasp_shoulder_floor = 1080 if far_grasp else 1150
+        # Less aggressive + hard cap: 17 us/cm drove the jaws into the table when
+        # the height estimate was slightly optimistic.
+        _per_cm = 12.0
+        far_extra = int(max(0, min(85, round(_h * _per_cm)))) if _h > 1.5 else 0
+        grasp_shoulder_floor = 1110 if far_grasp else 1150
         # The second photo shows the height is now right but the jaws stop
         # ~5 cm BEHIND the cube.  A far-only forward translation fixes that:
         # shoulder forward, elbow back by the matching amount so the height
