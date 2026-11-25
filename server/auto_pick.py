@@ -1151,6 +1151,15 @@ class AutoPickService:
             # Aim at the LEARNED jaw point for this apparent size: near and far
             # blocks need different image targets because of the 9 cm offset.
             target_cx, target_cy = self._jaw_point(area, self._pulse(1))
+            # HAND-EYE GEOMETRY: the pixel-per-degree gain is inversely
+            # proportional to distance (eye-in-hand), so a far block needs a
+            # bigger joint move for the same pixel error.  sqrt of the area
+            # ratio is exactly that 1/d scaling.
+            try:
+                _gain = (32554.0 / max(2000.0, area)) ** 0.5
+                _gain = max(0.7, min(1.7, _gain))
+            except Exception:
+                _gain = 1.0
             err_x = cx - target_cx
             err_y = cy - target_cy
             if abs(err_x) > 0.06:
@@ -1195,11 +1204,11 @@ class AutoPickService:
                 # out of the frame while the arm drives forward.
                 if abs(err_x) >= abs(err_y):
                     self._message = "先对准左右"
-                    if not self._step_axis(1, max(-6.0, min(6.0, -err_x * 45.0)), 360):
+                    if not self._step_axis(1, max(-6.0, min(6.0, -err_x * 45.0 * _gain)), 360):
                         x_stuck += 1
                 else:
                     self._message = "先对准上下"
-                    if not self._step_axis(4, max(-6.0, min(6.0, -err_y * 46.0)), 360):
+                    if not self._step_axis(4, max(-6.0, min(6.0, -err_y * 46.0 * _gain)), 360):
                         y_stuck += 1
                 continue
             if not size_ok and area < 0.82 * target_area:
@@ -1244,7 +1253,7 @@ class AutoPickService:
                 # Gains come from a measured image Jacobian: a 4 deg base move
                 # shifts the block by 0.09 in x, so 45 deg per unit error.
                 self._message = "慢慢校准左右"
-                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0)), 320):
+                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0 * _gain)), 320):
                     x_stuck += 1
                 continue
             if not y_ok:
@@ -1257,7 +1266,7 @@ class AutoPickService:
                         y_stuck += 1
                 else:
                     self._message = "慢慢校准上下"
-                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0)), 340):
+                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0 * _gain)), 340):
                         y_stuck += 1
                 continue
             if area > SIZE_MAX_RATIO * target_area:
