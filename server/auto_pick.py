@@ -79,13 +79,13 @@ SEARCH_FOREARM_FIRST_DIR = -1.0
 SEARCH_FOREARM_MIN = 1780
 SEARCH_FOREARM_MAX = 2160
 # Any colour patch this large stops the pan and hands over to focusing.
-SEARCH_BLOB_AREA = 350.0
+SEARCH_BLOB_AREA = 220.0
 SEARCH_BLOB_MIN_AREA = 250
 # A block face is a solid patch; speckles, screws and reflections are not.
 SEARCH_BLOB_FILL = 0.45
 # A region must be this solid (area / oriented box) before the arm is allowed
 # to drive toward it; curtains, denim and cloth score far lower.
-SEARCH_BLOB_SOLIDITY = 0.55
+SEARCH_BLOB_SOLIDITY = 0.42
 # Approach safety: never push these joints past their working band, and give up
 # on a target that does not grow while the arm closes in.
 APPROACH_SHOULDER_MIN = 1050
@@ -947,8 +947,11 @@ class AutoPickService:
         border = int(det.get("border", 0))
         # Only a compact, fairly solid patch is worth driving at.  Curtains,
         # denim and shadows fail the solidity test and must not stop the pan.
+        # Loosened gates: a distant or edge-clipped cube used to be rejected,
+        # so the arm swept past a block that was actually there.  The approach
+        # loop refines whatever the pan stops on.
         if (det.get("found") and area >= SEARCH_BLOB_AREA
-                and solidity >= SEARCH_BLOB_SOLIDITY and border <= 1):
+                and solidity >= SEARCH_BLOB_SOLIDITY and border <= 2):
             # A blob that just failed to be reached must not trap the pan:
             # ignore hits for a few seconds and keep turning.
             if time.monotonic() < getattr(self, "_focus_holdoff", 0.0):
