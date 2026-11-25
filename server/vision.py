@@ -268,6 +268,14 @@ def detect_color(frame: bytes, color: str, min_fill: float = 0.28, max_area_frac
         # that the fit uses the hull instead of every stray pixel.
         a0, a1 = float(u.min()), float(u.max())
         b0, b1 = float(w.min()), float(w.max())
+        # The colour mask still carries the cube's own SHADOW on the table, which
+        # sticks out on one side and made the drawn box bigger than the cube.
+        # Inset by 4 % of each extent per side: ~6 px on a 150 px face, enough to
+        # drop the shadow fringe while staying outside the cube body.
+        _ia = (a1 - a0) * 0.04
+        _ib = (b1 - b0) * 0.04
+        a0, a1 = a0 + _ia, a1 - _ia
+        b0, b1 = b0 + _ib, b1 - _ib
         if a1 - a0 < 3.0 or b1 - b0 < 3.0:
             a0, a1 = float(u.min()), float(u.max())
             b0, b1 = float(w.min()), float(w.max())
