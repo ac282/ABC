@@ -48,8 +48,11 @@ _HUE_WINDOWS = {
     "green": ((85.0, 168.0),),
     "blue": ((198.0, 248.0),),
 }
-_SAT_MIN = {"red": 0.45, "yellow": 0.55, "green": 0.45, "blue": 0.62}
-_VAL_MIN = {"red": 0.10, "yellow": 0.32, "green": 0.10, "blue": 0.12}
+# Stricter saturation/value floors: the loose ones included the pale halo of
+# reflected light around a cube, which made the drawn box bigger than the cube
+# and shifted its centre.  These keep only the saturated body of the block.
+_SAT_MIN = {"red": 0.60, "yellow": 0.65, "green": 0.58, "blue": 0.72}
+_VAL_MIN = {"red": 0.18, "yellow": 0.38, "green": 0.18, "blue": 0.20}
 
 
 def _hsv(pixels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
