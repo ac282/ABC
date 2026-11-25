@@ -1211,13 +1211,19 @@ class AutoPickService:
                     x_stuck += 1
                 continue
             if not y_ok:
-                if y_stuck >= 1:
-                    # The wrist is already at its stop; the shoulder moves the
-                    # picture vertically too (measured -0.067 per 4 deg).  This
-                    # is the "adjust the angle instead of giving up" path.
-                    self._message = "腕部到限位，用大臂校准上下"
+                # Pick the actuator that can actually do the job: a far cube
+                # needs a big vertical move, and the wrist alone cannot make
+                # it (it saturates at its travel ends).  Use the shoulder when
+                # the error is large or the wrist is already near a stop.
+                wrist_now = self._pulse(4)
+                need_shoulder = (y_stuck >= 1 or abs(err_y) > 0.12
+                                 or wrist_now <= 740 or wrist_now >= 1270)
+                if need_shoulder:
+                    self._message = "大臂补偿上下（远端行程不够）"
                     _my2 = self._adaptive_gain("y", err_y)
-                    if not self._step_axis(2, max(-4.0, min(4.0, -err_y * 60.0 * _my2)), 380):
+                    _cap = 7.0 if abs(err_y) > 0.12 else 4.0
+                    _gain = 85.0 if abs(err_y) > 0.12 else 60.0
+                    if not self._step_axis(2, max(-_cap, min(_cap, -err_y * _gain * _my2)), 300):
                         y_stuck += 1
                 else:
                     self._message = "慢慢校准上下"
