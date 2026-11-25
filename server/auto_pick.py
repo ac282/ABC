@@ -1020,14 +1020,26 @@ class AutoPickService:
             return []
 
     def _success_hint(self, area: float) -> dict:
-        """Full successful configuration from a grasp of a similar size."""
-        rows = self._success_rows()
+        """Successful config for a similar size, biased by known FAILURES."""
+        rows = [r for r in self._success_rows() if r.get("ok", True)]
         if not rows or area <= 0:
             return {}
         best = min(rows, key=lambda r: abs(float(r.get("area", 1)) - area))
         if abs(float(best.get("area", 1)) - area) > 0.15 * max(1.0, area):
             return {}
         return best
+
+    def _failure_bias(self, area: float) -> int:
+        """Extra depth to try when this size band has been failing."""
+        rows = [r for r in self._success_rows() if not r.get("ok", True)]
+        if not rows or area <= 0:
+            return 0
+        near = [r for r in rows if abs(float(r.get("area", 1)) - area) <= 0.20 * max(1.0, area)]
+        if len(near) >= 2:
+            return 15
+        if near:
+            return 8
+        return 0
 
     def _remember_success(self, record: dict) -> None:
         rows = self._success_rows()[-59:]
@@ -1717,8 +1729,17 @@ class AutoPickService:
         if _hint:
             try:
                 far_extra = int(_hint.get("depth_us", far_extra))
-                self._message = ("复用成功案例：深度 " + str(far_extra) + " µs / 角度 "
-                                 + str(_hint.get("roll_deg", 0)) + "°")
+                self._message = ("复用成功案例：深度 " + str(far_extra) + " µs")
+            except Exception:
+                pass
+        else:
+            # No success at this size yet: if it has FAILED here before, go a
+            # little deeper than the geometry alone suggests.
+            try:
+                _bias = self._failure_bias(before_area)
+                if _bias:
+                    far_extra = int(min(110, far_extra + _bias))
+                    self._message = "该区域曾失败，下探加深 " + str(_bias) + " µs"
             except Exception:
                 pass
         grasp_shoulder_floor = 1110 if far_grasp else 1150
@@ -1888,6 +1909,21 @@ class AutoPickService:
             # Whatever went wrong, do NOT poke blindly at the old spot: go back
             # through the full visual alignment (base + wrist + distance) and
             # grasp again, a little deeper each time.
+            # Record the FAILED configuration as well, so the next attempt at
+            # this size knows not to repeat it.
+            try:
+                _fcx, _fcy = (self._last or {}).get("center", [0.0, 0.0])
+                self._remember_success({
+                    "area": int(before_area), "ok": False,
+                    "cx": round(float(_fcx), 3), "cy": round(float(_fcy), 3),
+                    "base": int(centered[0]), "s2": int(centered[1]), "s3": int(centered[2]),
+                    "s4": int(centered[3]),
+                    "height_cm": round(float(getattr(self, "_height_gap_cm", 0.0) or 0.0), 1),
+                    "roll_deg": int(getattr(self, "_grasp_roll_override", 0)),
+                    "depth_us": int(far_extra),
+                })
+            except Exception:
+                pass
             self._retry_depth = getattr(self, "_retry_depth", 0) + 1
             self._grasp_depth_offset = min(100, getattr(self, "_grasp_depth_offset", 0) + 20)
             # LEARN: this angle failed at this size -> remember it, then pick the
@@ -1926,6 +1962,7 @@ class AutoPickService:
             _cx, _cy = (self._last or {}).get("center", [0.0, 0.0])
             self._remember_success({
                 "area": int(before_area),
+                "ok": True,
                 "cx": round(float(_cx), 3),
                 "cy": round(float(_cy), 3),
                 "base": int(centered[0]),
