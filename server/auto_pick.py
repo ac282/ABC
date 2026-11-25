@@ -868,8 +868,15 @@ class AutoPickService:
         border = int(det.get("border", 0))
         # Only a compact, fairly solid patch is worth driving at.  Curtains,
         # denim and shadows fail the solidity test and must not stop the pan.
+        try:
+            sq = float(det.get("squareness", 1.0))
+        except Exception:
+            sq = 1.0
+        # While panning: accept a square-ish blob, or any large blob (a close
+        # cube can look elongated at the frame edge).
         if (det.get("found") and area >= SEARCH_BLOB_AREA
-                and solidity >= SEARCH_BLOB_SOLIDITY and border <= 1):
+                and solidity >= SEARCH_BLOB_SOLIDITY and border <= 1
+                and (sq >= 0.6 or area >= 8000)):
             # A blob that just failed to be reached must not trap the pan:
             # ignore hits for a few seconds and keep turning.
             if time.monotonic() < getattr(self, "_focus_holdoff", 0.0):
@@ -1054,6 +1061,15 @@ class AutoPickService:
             return False
         if float(detection.get("area", 0)) < SEARCH_BLOB_AREA:
             return False
+        # A cube face is close to square; a chair / curtain fold / bottle is not.
+        # Rejecting non-square blobs is what stops the box catching the wrong
+        # object (the colour test alone accepts them when lighting drifts).
+        try:
+            sq = float(detection.get("squareness", 1.0))
+            if sq < 0.62 and float(detection.get("area", 0)) < 9000:
+                return False
+        except Exception:
+            pass
         if float(detection.get("solidity", 1.0)) < SEARCH_BLOB_SOLIDITY:
             return False
         if int(detection.get("border", 0)) > 1:
