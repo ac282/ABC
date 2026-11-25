@@ -1679,18 +1679,34 @@ class AutoPickService:
         roll_offset = 0
         rel_angle = 0.0
         if GRASP_CORNER_MODE and self._last:
-            # Prefer the edge direction measured from the four box corners.
-            base_angle = float(self._last.get("edge_angle", self._last.get("angle", 0.0)))
+            # Use the BOX angle (the drawn rectangle), not a single axis.
+            box_angle = self._last.get("angle")
+            edge_angle = self._last.get("edge_angle")
+            base_angle = float(edge_angle if edge_angle is not None else (box_angle or 0.0))
             rel_angle = base_angle % 90.0
             if rel_angle > 45.0:
                 rel_angle -= 90.0
             if abs(rel_angle) > GRASP_CORNER_THRESHOLD_DEG:
-                # Align the jaws with the cube's FACES (roll = measured face
-                # angle).  Rolling to the diagonal every time made the gripper
-                # "always grab the same way" and miss cubes that were square-on
-                # or only slightly turned.  The diagonal is still tried as a
-                # fallback through the retry ladder (+15 deg per failure).
                 roll_offset = int(round(rel_angle * 7.4))
+                roll_offset = max(-300, min(300, roll_offset))
+                # CLOSED-LOOP CHECK: try the roll, look at the box angle again.
+                # If the measured angle got WORSE, the wrist turns the other way
+                # on this arm -> flip the sign.  This removes the guesswork.
+                try:
+                    s5 = self._pulse(5)
+                    self.controller.set_bus_servo(5, max(700, min(2300, s5 + roll_offset)), 420)
+                    self._sleep(0.55)
+                    probe = self._detect()
+                    if probe.get("found"):
+                        after = float(probe.get("edge_angle", 0.0)) % 90.0
+                        if after > 45.0:
+                            after -= 90.0
+                        if abs(after) > abs(rel_angle) + 2.0:
+                            roll_offset = -roll_offset
+                    self.controller.set_bus_servo(5, max(700, min(2300, s5)), 420)
+                    self._sleep(0.45)
+                except Exception:
+                    pass
                 roll_offset = max(-300, min(300, roll_offset))
         # Every failed attempt rotates the grasp angle a little further
         # (0 -> 15 -> 30 -> 45 -> 60 -> 75 deg) so a block that slipped at one
