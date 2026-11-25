@@ -1188,7 +1188,8 @@ class AutoPickService:
                 # Gains come from a measured image Jacobian: a 4 deg base move
                 # shifts the block by 0.09 in x, so 45 deg per unit error.
                 self._message = "慢慢校准左右"
-                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0)), 320):
+                _mx = self._adaptive_gain("x", err_x)
+                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0 * _mx)), 320):
                     x_stuck += 1
                 continue
             if not y_ok:
@@ -1197,11 +1198,13 @@ class AutoPickService:
                     # picture vertically too (measured -0.067 per 4 deg).  This
                     # is the "adjust the angle instead of giving up" path.
                     self._message = "腕部到限位，用大臂校准上下"
-                    if not self._step_axis(2, max(-4.0, min(4.0, -err_y * 60.0)), 380):
+                    _my2 = self._adaptive_gain("y", err_y)
+                    if not self._step_axis(2, max(-4.0, min(4.0, -err_y * 60.0 * _my2)), 380):
                         y_stuck += 1
                 else:
                     self._message = "慢慢校准上下"
-                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0)), 340):
+                    _my = self._adaptive_gain("y", err_y)
+                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0 * _my)), 340):
                         y_stuck += 1
                 continue
             if area > SIZE_MAX_RATIO * target_area:
@@ -1229,6 +1232,29 @@ class AutoPickService:
                 return True
         self._message = "对不准方块"
         return False
+
+    def _adaptive_gain(self, axis: str, err: float) -> float:
+        """Damped gain: if a correction made the error BIGGER, the next one on
+        that axis is halved.  This is what stops the final phase from pushing a
+        block that is already in position further away, especially at the far
+        left/right of the workspace where the pixel-per-degree ratio differs.
+        """
+        hist = getattr(self, "_err_hist", None)
+        if hist is None:
+            hist = self._err_hist = {}
+        mults = getattr(self, "_gain_mult", None)
+        if mults is None:
+            mults = self._gain_mult = {}
+        mult = mults.get(axis, 1.0)
+        prev = hist.get(axis)
+        if prev is not None and abs(err) > 0.045:
+            if abs(err) >= abs(prev) * 0.98:
+                mult = max(0.3, mult * 0.55)
+            else:
+                mult = min(1.0, mult * 1.2)
+        mults[axis] = mult
+        hist[axis] = err
+        return mult
 
     def _learn_rows(self) -> dict:
         try:
