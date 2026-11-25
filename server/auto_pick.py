@@ -1254,8 +1254,13 @@ class AutoPickService:
                     if not self._step_axis(1, max(-7.0, min(7.0, -err_x * 55.0)), 230):
                         x_stuck += 1
                 else:
+                    # Gear scheduling: a large vertical error is fixed in ONE big
+                    # move, which is what stops the "many small up/down
+                    # corrections" behaviour.
+                    _cap = 14.0 if abs(err_y) > 0.12 else 7.0
+                    _gain = 110.0 if abs(err_y) > 0.12 else 55.0
                     self._message = "先对准上下"
-                    if not self._step_axis(4, max(-7.0, min(7.0, -err_y * 55.0)), 230):
+                    if not self._step_axis(4, max(-_cap, min(_cap, -err_y * _gain)), 260):
                         y_stuck += 1
                 continue
             if not size_ok and area < 0.82 * target_area:
@@ -1309,11 +1314,17 @@ class AutoPickService:
                     # picture vertically too (measured -0.067 per 4 deg).  This
                     # is the "adjust the angle instead of giving up" path.
                     self._message = "腕部到限位，用大臂校准上下"
-                    if not self._step_axis(2, max(-6.0, min(6.0, -err_y * 70.0)), 260):
+                    _cap2 = 12.0 if abs(err_y) > 0.10 else 6.0
+                    _gain2 = 130.0 if abs(err_y) > 0.10 else 70.0
+                    if not self._step_axis(2, max(-_cap2, min(_cap2, -err_y * _gain2)), 280):
                         y_stuck += 1
                 else:
+                    # Gear scheduling: fix a big vertical error with one large
+                    # move instead of stepping 7 deg at a time over and over.
+                    _cap = 14.0 if abs(err_y) > 0.10 else 7.0
+                    _gain = 110.0 if abs(err_y) > 0.10 else 55.0
                     self._message = "慢慢校准上下"
-                    if not self._step_axis(4, max(-7.0, min(7.0, -err_y * 55.0)), 230):
+                    if not self._step_axis(4, max(-_cap, min(_cap, -err_y * _gain)), 240):
                         y_stuck += 1
                 continue
             if area > SIZE_MAX_RATIO * target_area:
