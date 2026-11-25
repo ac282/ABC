@@ -1630,6 +1630,11 @@ class AutoPickService:
                 # descent so the jaws go around the cube instead of its corner.
                 pose[2] = max(grasp_shoulder_floor, pose[2] - 12 - far_extra - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
+                # Forward nudge at the moment of closing: the jaws used to stop
+                # short of the cube ("抓在方块前面").  shoulder forward + elbow
+                # back moves the tips forward ~1.5 cm at almost constant height.
+                pose[2] = max(grasp_shoulder_floor, pose[2] - 18)
+                pose[3] = min(2500, pose[3] + 16)
                 if roll_offset:
                     pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
