@@ -1523,11 +1523,30 @@ class AutoPickService:
         # The far/near split MUST sit below the acceptance floor (0.82), or an
         # ordinary near grasp (area ~0.85-0.95) is misread as "far" and gets the
         # deep descent, which props the arm up on the table.
-        far_grasp = before_area < 0.70 * 32554.0
+        # OVERHEAD HEIGHT MEASUREMENT.  A monocular camera with a known pitch
+        # can measure how far the jaws are ABOVE the cube:
+        #   distance  d  = 18 cm * sqrt(32554 / area)      (calibrated at grasp)
+        #   angle err  θ = (cy - 0.55) * vfov             (vfov ~47 deg)
+        #   height     h = d * tan(θ)
+        # Far/high blocks have h well above zero; a block already at jaw height
+        # has h ~ 0 and needs NO extra descent.
+        try:
+            _area = max(1500.0, float(before_area))
+            _d_cm = 18.0 * (32554.0 / _area) ** 0.5
+            _cy = float((self._last or {}).get("center", [0.6, 0.55])[1])
+            _theta = (_cy - 0.55) * math.radians(47.0)
+            height_gap_cm = round(_d_cm * math.tan(_theta), 1)
+        except Exception:
+            height_gap_cm = 0.0
+        self._height_gap_cm = height_gap_cm
+        far_grasp = before_area < 0.70 * 32554.0 or height_gap_cm > 2.5
         # FAR grasp depth, measured on the real arm: 120 us / floor 1000 drove
         # the jaws into the table and the arm propped itself up.  80 us with a
         # 1080 floor reaches the cube's body while keeping ~1.5 cm clearance.
-        far_extra = 80 if far_grasp else 0
+        # Height-driven depth: 1 cm of measured gap needs ~6 us of shoulder
+        # travel on this arm (7.4 us/deg, ~0.8 cm/deg at grasp extension).
+        _h = float(getattr(self, "_height_gap_cm", 0.0) or 0.0)
+        far_extra = int(min(110, max(0, round(80 + (_h - 2.0) * 6.0)))) if far_grasp else 0
         grasp_shoulder_floor = 1080 if far_grasp else 1150
         # The second photo shows the height is now right but the jaws stop
         # ~5 cm BEHIND the cube.  A far-only forward translation fixes that:
