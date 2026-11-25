@@ -141,6 +141,15 @@ MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
 JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
 # Learned grasp angles per size band: {"a3": {"0": [ok, bad], "15": [..]}}
 LEARN_FILE = Path(__file__).resolve().parents[1] / "data" / "grasp_learn.json"
+# Where each colour is dropped after a successful pick.  Teachable: jog the arm
+# to the spot and POST /api/auto/place-teach {"color":"red"} to store it.
+PLACE_FILE = Path(__file__).resolve().parents[1] / "data" / "place_poses.json"
+DEFAULT_PLACE = {
+    "red":    {"1": 1340, "2": 1450, "3": 1900, "4": 820, "5": 1500},
+    "green":  {"1": 1640, "2": 1450, "3": 1900, "4": 820, "5": 1500},
+    "blue":   {"1": 1180, "2": 1450, "3": 1900, "4": 820, "5": 1500},
+    "yellow": {"1": 1800, "2": 1450, "3": 1900, "4": 820, "5": 1500},
+}
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
 # Defaults; a one-point calibration replaces them with the image position of
@@ -1256,6 +1265,44 @@ class AutoPickService:
         hist[axis] = err
         return mult
 
+    def _place_poses(self) -> dict:
+        try:
+            data = json.loads(PLACE_FILE.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def place_pose(self, color: str) -> dict:
+        poses = self._place_poses()
+        return poses.get(color) or DEFAULT_PLACE.get(color) or DEFAULT_PLACE["red"]
+
+    def teach_place(self, color: str) -> dict:
+        pulses = {str(ch): int(self._pulse(ch)) for ch in range(1, 6)}
+        poses = self._place_poses()
+        poses[str(color)] = pulses
+        try:
+            PLACE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            PLACE_FILE.write_text(json.dumps(poses, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+        with self._lock:
+            self._message = "放置位置已记录: " + str(pulses)
+        return self.status()
+
+    def _place_block(self, color: str) -> None:
+        pose = self.place_pose(color)
+        self._state = "placing"
+        self._message = "放到固定位置: " + str(color)
+        items = [{"channel": int(ch), "pulse": int(p)} for ch, p in pose.items()]
+        self.controller.set_bus_servos(items, 1400)
+        self._sleep(1.8)
+        self.controller.set_bus_servo(6, 1150, 500)
+        self._sleep(0.9)
+        self.controller.set_bus_servos([
+            {"channel": 2, "pulse": max(1150, int(pose.get("2", 1450)) + 120)},
+        ], 700)
+        self._sleep(0.8)
+
     def _learn_rows(self) -> dict:
         try:
             data = json.loads(LEARN_FILE.read_text(encoding="utf-8"))
@@ -1762,6 +1809,11 @@ class AutoPickService:
         except Exception:
             pass
         self._grasp_roll_override = 0
+        # Place the cube at its colour-specific drop spot before finishing.
+        try:
+            self._place_block(self._color if self._color not in (None, "auto", "any", "自动") else "red")
+        except Exception:
+            pass
         self._lift_in_stages(lift_pose)
         self._state = "done"
         self._message = "抓取成功（已回到抓取点复查，方块不在原位）"
