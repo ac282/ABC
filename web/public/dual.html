@@ -65,7 +65,8 @@ ARMS.forEach(a=>{
   const btnStop = el('button','danger','停止');
   const btnOpen = el('button',null,'松爪');
   const btnClose = el('button',null,'夹紧');
-  bar.append(btnConn, btnDrive, sel, btnGo, btnStop, btnOpen, btnClose);
+  const btnHome = el('button',null,'复位');
+  bar.append(btnConn, btnDrive, sel, btnGo, btnStop, btnOpen, btnClose, btnHome);
   const stat = el('div','stat','连接中…');
   wrap.append(head, view, bar, stat);
   document.getElementById('root').append(wrap);
@@ -82,6 +83,16 @@ ARMS.forEach(a=>{
   // Gripper: 松爪 opens the jaws (1150 us), 夹紧 closes them (1760 us).
   btnOpen.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1150}],timeMs:400}); stat.textContent='夹爪已松开'; }catch(e){ stat.textContent='松爪失败: '+e; } };
   btnClose.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1760}],timeMs:500}); stat.textContent='夹爪已夹紧'; }catch(e){ stat.textContent='夹紧失败: '+e; } };
+  // 复位: back to the standard observation pose, jaws open.
+  btnHome.onclick = async ()=>{
+    try{
+      await post('/api/servos',{servos:[
+        {channel:1,pulse:1500},{channel:2,pulse:1500},{channel:3,pulse:1980},
+        {channel:4,pulse:730},{channel:5,pulse:1500},{channel:6,pulse:1150}
+      ],timeMs:1600});
+      stat.textContent='已复位到观察姿态';
+    }catch(e){ stat.textContent='复位失败: '+e; }
+  };
 
   setInterval(async ()=>{
     try{
