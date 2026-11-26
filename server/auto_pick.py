@@ -419,8 +419,16 @@ class AutoPickService:
 
     def start(self, color: str = "red") -> dict:
         with self._lock:
+            # A previous run may still be alive (e.g. stuck searching).  The
+            # operator pressing 开始抓取 must ALWAYS restart, otherwise the
+            # button appears to do nothing.
             if self._worker and self._worker.is_alive():
-                return self.status()
+                self._cancel.set()
+                try:
+                    self._worker.join(timeout=3.0)
+                except Exception:
+                    pass
+            self._cancel.clear()
             raw = str(color or "red").strip()
             self._color = COLOR_ALIASES.get(raw.lower(), COLOR_ALIASES.get(raw, raw.lower()))
             self._locked_color = None
