@@ -871,9 +871,13 @@ class AutoPickService:
         # Do not hunt again where we already DROPPED a cube: that spot is the
         # "done" area, and picking the placed cube would loop forever.
         try:
-            if self._color not in (None, "auto", "any", "自动"):
-                drop_base = int(self.place_pose(self._color).get("1", -9999))
-                if abs(int(self._pulse(1)) - drop_base) <= 210:
+            want = self._color if self._color not in (None, "auto", "any", "自动") else det.get("color")
+            if want:
+                # The placed cube is visible from a whole range of base angles,
+                # not just the exact drop angle -- widen the exclusion window a
+                # lot, otherwise the pan picks the placed cube back up.
+                drop_base = int(self.place_pose(str(want)).get("1", -9999))
+                if abs(int(self._pulse(1)) - drop_base) <= 320:
                     return False
         except Exception:
             pass
