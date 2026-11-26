@@ -340,6 +340,68 @@ def build_server() -> WebSocketTunnelMCP:
 
 
     @server.tool(
+        "arm_play",
+        "机械臂互动动作。action 可选：nod(点头)、shake(摇头)、circle(画圈)、dance(跳舞)、grip(张合夹爪)、stretch(伸懒腰)。用户说“点个头/摇摇头/画个圈/跳个舞/动动夹爪/伸个懒腰”时调用。",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "description": "nod/shake/circle/dance/grip/stretch"},
+            },
+            "required": ["action"],
+        },
+    )
+    async def arm_play(action: str = "nod"):
+        def S(*items):
+            return [{"channel": ch, "pulse": int(p)} for ch, p in items]
+
+        async def step(servos, ms, wait):
+            await arm_post("/api/servos", {"servos": servos, "timeMs": int(ms)})
+            await asyncio.sleep(wait / 1000.0)
+
+        plan = {
+            "nod": [
+                (S((2, 1560), (4, 780)), 500, 600), (S((2, 1500), (4, 730)), 500, 600),
+                (S((2, 1560), (4, 780)), 500, 600), (S((2, 1500), (4, 730)), 500, 600),
+            ],
+            "shake": [
+                (S((1, 1420)), 500, 600), (S((1, 1580)), 500, 600),
+                (S((1, 1420)), 500, 600), (S((1, 1500)), 500, 600),
+            ],
+            "circle": [
+                (S((1, 1400), (2, 1560)), 600, 700), (S((1, 1400), (2, 1460)), 600, 700),
+                (S((1, 1600), (2, 1460)), 600, 700), (S((1, 1600), (2, 1560)), 600, 700),
+                (S((1, 1500), (2, 1500)), 600, 700),
+            ],
+            "dance": [
+                (S((1, 1380), (2, 1620), (4, 820)), 600, 700),
+                (S((1, 1620), (2, 1440), (4, 700)), 600, 700),
+                (S((5, 1660)), 400, 500), (S((5, 1340)), 400, 500),
+                (S((1, 1500), (2, 1520), (4, 760)), 600, 700),
+                (S((1, 1500), (2, 1500), (4, 730), (5, 1500)), 600, 700),
+            ],
+            "grip": [
+                (S((6, 1720)), 400, 500), (S((6, 1200)), 400, 500),
+                (S((6, 1720)), 400, 500), (S((6, 1200)), 400, 500),
+            ],
+            "stretch": [
+                (S((2, 1900), (3, 2000), (4, 900), (6, 1180)), 1200, 1500),
+                (S((2, 1700), (3, 1900), (4, 820)), 1000, 1200),
+                (S((2, 1500), (3, 1980), (4, 730)), 1000, 1200),
+            ],
+        }
+        key = str(action or "nod").strip().lower()
+        steps = plan.get(key) or plan["nod"]
+        names = {"nod": "点头", "shake": "摇头", "circle": "画圈", "dance": "跳舞",
+                 "grip": "张合夹爪", "stretch": "伸懒腰"}
+        try:
+            for servos, ms, wait in steps:
+                await step(servos, ms, wait)
+            return f"已完成动作：{names.get(key, key)}"
+        except Exception as exc:
+            return f"动作失败：{exc}"
+
+
+    @server.tool(
         "arm_select",
         "切换当前操控的机械臂。用户说“控制一号机/二号机/第一台/第二台/切换机械臂”时调用。之后所有回中位、转关节、夹爪、抓取等指令都作用在这台上。",
         {
