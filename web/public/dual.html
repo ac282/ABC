@@ -161,11 +161,22 @@ ARMS.forEach(a=>{
              {s:[{channel:1,pulse:1700}],t:600,d:700},
              {s:[{channel:1,pulse:1300}],t:600,d:700},
              {s:[{channel:1,pulse:1500}],t:600,d:700} ],
-    circle: [ {s:[{channel:1,pulse:1300},{channel:2,pulse:1650}],t:700,d:800},
-              {s:[{channel:1,pulse:1300},{channel:2,pulse:1380}],t:700,d:800},
-              {s:[{channel:1,pulse:1700},{channel:2,pulse:1380}],t:700,d:800},
-              {s:[{channel:1,pulse:1700},{channel:2,pulse:1650}],t:700,d:800},
-              {s:[{channel:1,pulse:1500},{channel:2,pulse:1500}],t:700,d:800} ],
+    // 画圈：16 个点的连续小步，动作短、间隔短，看起来才圆滑
+    // 圆心在 (底座1500, 大臂1530)，半径 220/150，各走两圈
+    circle: (()=>{
+      const pts=[];
+      for(let lap=0; lap<2; lap++){
+        for(let i=0;i<16;i++){
+          const a=(i/16)*Math.PI*2;
+          pts.push({s:[
+            {channel:1,pulse:Math.round(1500+220*Math.cos(a))},
+            {channel:2,pulse:Math.round(1530+150*Math.sin(a))},
+          ], t:110, d:120});
+        }
+      }
+      pts.push({s:[{channel:1,pulse:1500},{channel:2,pulse:1600}],t:300,d:400});
+      return pts;
+    })(),
     // 幅度收小：底座 ±9°、大臂不低于 1480，避免撞到自身底座
     dance: [ {s:[{channel:1,pulse:1430},{channel:2,pulse:1620},{channel:4,pulse:830}],t:600,d:700},
              {s:[{channel:1,pulse:1570},{channel:2,pulse:1490},{channel:4,pulse:700}],t:600,d:700},
