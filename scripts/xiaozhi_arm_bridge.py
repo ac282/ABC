@@ -145,6 +145,14 @@ client = httpx.AsyncClient(base_url=ARM_BASE, timeout=8.0)
 ACTIVE_ARM = {"id": 1}
 
 
+def _apply_arm_arg(arm) -> None:
+    """Optional per-call arm selector: "2" routes this call to arm 2."""
+    if arm is None:
+        return
+    text = str(arm).strip()
+    ACTIVE_ARM["id"] = 2 if any(k in text for k in ("2", "二", "两", "第二")) else 1
+
+
 async def arm_get(path: str):
     if ACTIVE_ARM["id"] == 2:
         return await arm2_request("GET", path)
@@ -308,7 +316,8 @@ def build_server() -> WebSocketTunnelMCP:
         "让机械臂打招呼：和操控系统里「打招呼」按钮完全同一套动作，约 30 秒，六个关节依次动作。用户说“打个招呼/挥挥手/你好”时调用。",
         {"type": "object", "properties": {}},
     )
-    async def arm_greet():
+    async def arm_greet(arm: str | None = None):
+        _apply_arm_arg(arm)
         def S(*items):
             return [{"channel": ch, "pulse": int(p)} for ch, p in items]
 
@@ -350,7 +359,8 @@ def build_server() -> WebSocketTunnelMCP:
             "required": ["action"],
         },
     )
-    async def arm_play(action: str = "nod"):
+    async def arm_play(action: str = "nod", arm: str | None = None):
+        _apply_arm_arg(arm)
         def S(*items):
             return [{"channel": ch, "pulse": int(p)} for ch, p in items]
 
@@ -429,10 +439,16 @@ def build_server() -> WebSocketTunnelMCP:
 
     @server.tool(
         "arm_home",
-        "让当前机械臂的六路舵机回到 1500 中位，随后保持中位。",
-        {"type": "object", "properties": {}},
+        "让指定机械臂的六路舵机回到 1500 中位。用户提到“一号机/二号机”时把编号填到 arm。",
+        {
+            "type": "object",
+            "properties": {
+                "arm": {"type": "string", "description": "1 或 2（可选）"},
+            },
+        },
     )
-    async def arm_home():
+    async def arm_home(arm: str | None = None):
+        _apply_arm_arg(arm)
         try:
             state = await arm_get("/api/state")
             if not (state.get("safety") or {}).get("physicalOutput"):
@@ -450,6 +466,7 @@ def build_server() -> WebSocketTunnelMCP:
             "type": "object",
             "properties": {
                 "joint": {"type": "string", "description": "底座/大臂/小臂/腕俯仰/腕旋转，或 1-5"},
+                "arm": {"type": "string", "description": "1 或 2（可选，用户提到几号机时填）"},
                 "delta_deg": {
                     "type": "number",
                     "description": "按用户指定的角度增量，不要擅自限制大小",
@@ -458,7 +475,8 @@ def build_server() -> WebSocketTunnelMCP:
             "required": ["joint", "delta_deg"],
         },
     )
-    async def arm_move_joint(joint: str, delta_deg: float):
+    async def arm_move_joint(joint: str, delta_deg: float, arm: str | None = None):
+        _apply_arm_arg(arm)
         try:
             channel = JOINT_MAP.get(str(joint).strip().lower())
             if channel is None:
@@ -502,7 +520,8 @@ def build_server() -> WebSocketTunnelMCP:
             "required": ["action"],
         },
     )
-    async def arm_gripper(action: str, value: float = 50.0):
+    async def arm_gripper(action: str, value: float = 50.0, arm: str | None = None):
+        _apply_arm_arg(arm)
         try:
             body = {"action": str(action).strip().lower()}
             if body["action"] == "set":
