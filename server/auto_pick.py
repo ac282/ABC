@@ -1647,12 +1647,11 @@ class AutoPickService:
         # Preserve the pose reached by visual centring, not just the base.
         # The action-group deltas are applied to the current (already extended)
         # arm so a block that is farther away is not pulled back to a fixed
-        # reach by the factory values.
-        # COMPLETENESS GATE: if the cube is only half in view (touching a frame
-        # edge / much smaller than it should be at grasp range), back off and
-        # re-align instead of descending onto its edge.
+        # COMPLETENESS GATE: if the cube is only half in view, LOOK AROUND for a
+        # full view instead of descending onto its edge: step the base, back
+        # off a little, re-acquire and re-align.
         try:
-            for _try in range(2):
+            for _try in range(3):
                 _full = self._detect()
                 _ok = False
                 if self._color_ok(_full):
@@ -1662,15 +1661,21 @@ class AutoPickService:
                     _ok = (_border == 0 and _a >= 0.60 * 32554.0 and _sq >= 0.55)
                 if _ok:
                     break
-                self._message = "方块没看全，退一点重新对准"
-                self.controller.set_bus_servo(2, min(2150, self._pulse(2) + 60), 500)
-                self._sleep(0.7)
-                self._approach_and_center()
+                self._message = "方块没看全，转动找更好的视角"
+                _step = 10.0 if _try % 2 == 0 else -20.0
+                try:
+                    self._step_axis(1, _step, 420)
+                except Exception:
+                    pass
+                self.controller.set_bus_servo(2, min(2150, self._pulse(2) + 60), 450)
+                self._sleep(0.6)
+                if not self._approach_and_center():
+                    self._message = "视角不好，重新搜索方块"
+                    if not self._ref_search_sweep():
+                        return self._freeze_and_grab(home=False)
                 self._last = self._detect()
         except Exception:
             pass
-        # FINAL LOOK: nudge so the descent lands on the cube seen right now.
-        try:
             _chk = self._detect()
             if self._color_ok(_chk):
                 _cx, _cy = _chk.get("center", [0.60, 0.55])
