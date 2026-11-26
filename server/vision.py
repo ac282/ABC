@@ -149,6 +149,18 @@ def detect_color(frame: bytes, color: str, min_fill: float = 0.28, max_area_frac
         raise ValueError("只支持 red/green/blue/yellow")
     image = Image.open(io.BytesIO(frame)).convert("RGB")
     pixels = np.asarray(image, dtype=np.float32)
+    # Grey-world white balance before the colour test.  The room light is cool,
+    # which tints every channel and DROPS the saturation of the blue cube to
+    # ~0.16 (it then fails a 0.4 threshold).  Normalising the channel means puts
+    # the colours back on the hue circle, a standard pre-step in OpenCV colour
+    # tracking pipelines.
+    try:
+        mean = pixels.reshape(-1, 3).mean(axis=0) + 1e-3
+        gain = float(mean.mean()) / mean
+        gain = np.clip(gain, 0.75, 1.35)
+        pixels = np.clip(pixels * gain, 0.0, 255.0)
+    except Exception:
+        pass
     hue, saturation, value = _hsv(pixels)
     mask = np.zeros(hue.shape, dtype=bool)
     for low, high in _HUE_WINDOWS[key]:
