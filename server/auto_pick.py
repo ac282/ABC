@@ -1113,6 +1113,18 @@ class AutoPickService:
             # Aim at the LEARNED jaw point for this apparent size: near and far
             # blocks need different image targets because of the 9 cm offset.
             target_cx, target_cy = self._jaw_point(area, self._pulse(1))
+            # PINHOLE GEOMETRY: the camera sits ~9 cm behind the jaws, so the
+            # image point that puts the JAWS over the cube moves towards the
+            # frame centre as the cube gets farther.  The offset scales with
+            # 1/distance = sqrt(area / area_at_calibration).
+            try:
+                _scale = (max(500.0, area) / 32554.0) ** 0.5
+                _scale = max(0.72, min(1.15, _scale))
+                target_cx = 0.5 + (target_cx - 0.5) * _scale
+                target_cy = 0.5 + (target_cy - 0.5) * _scale
+                self._dist_cm = 18.0 / max(0.3, _scale)
+            except Exception:
+                pass
             err_x = cx - target_cx
             err_y = cy - target_cy
             if abs(err_x) > 0.06:
