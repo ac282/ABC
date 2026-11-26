@@ -1653,6 +1653,20 @@ class AutoPickService:
         # Recheck passed: reset the learned tweaks and carry the block.
         self._grasp_roll_override = 0
         self._lift_in_stages(lift_pose)
+        # Put the arm back down and OPEN the jaws.  Holding a cube in the jaws
+        # keeps the gripper servo loaded, and on this arm that shows up as a
+        # continuous buzz (arm 2 only buzzes when it is holding something too).
+        try:
+            self.controller.set_bus_servos([
+                {"channel": 2, "pulse": REF_SEEK[2]},
+                {"channel": 3, "pulse": REF_SEEK[3]},
+                {"channel": 4, "pulse": REF_SEEK[4]},
+            ], 1200)
+            self._sleep(1.4)
+            self.controller.set_bus_servo(6, 1180, 900)
+            self._sleep(1.0)
+        except Exception:
+            pass
         self._state = "done"
         self._message = "抓取成功（已回到抓取点复查，方块不在原位）"
 
