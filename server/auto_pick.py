@@ -138,6 +138,24 @@ MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
 # offset projects differently near vs far, so one sample per distance is kept
 # and the closest one is used as the aim point (replaces hard-coded 0.60/0.55).
 JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
+# Fixed drop positions (overridable in data/place_poses.json):
+#   red -> left end, green -> beside red, blue -> right end, yellow -> beside blue
+PLACE_FILE = Path(__file__).resolve().parents[1] / "data" / "place_poses.json"
+DEFAULT_PLACE = {
+    "red":    {"1": 980,  "2": 1260, "3": 1860, "4": 790, "5": 1500},
+    "green":  {"1": 1210, "2": 1260, "3": 1860, "4": 790, "5": 1500},
+    "blue":   {"1": 1620, "2": 1260, "3": 1860, "4": 790, "5": 1500},
+    "yellow": {"1": 1780, "2": 1260, "3": 1860, "4": 790, "5": 1500},
+}
+# Fixed drop positions (teachable via data/place_poses.json).
+#   red   -> left end, green -> beside red, blue -> right end, yellow -> beside blue
+PLACE_FILE = Path(__file__).resolve().parents[1] / "data" / "place_poses.json"
+DEFAULT_PLACE = {
+    "red":    {"1": 980,  "2": 1260, "3": 1860, "4": 790, "5": 1500},
+    "green":  {"1": 1210, "2": 1260, "3": 1860, "4": 790, "5": 1500},
+    "blue":   {"1": 1620, "2": 1260, "3": 1860, "4": 790, "5": 1500},
+    "yellow": {"1": 1780, "2": 1260, "3": 1860, "4": 790, "5": 1500},
+}
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
 # Defaults; a one-point calibration replaces them with the image position of
@@ -1227,6 +1245,41 @@ class AutoPickService:
         self._message = "对不准方块"
         return False
 
+    def _place_poses(self) -> dict:
+        try:
+            data = json.loads(PLACE_FILE.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def place_pose(self, color: str) -> dict:
+        return (self._place_poses().get(str(color)) or DEFAULT_PLACE.get(str(color))
+                or DEFAULT_PLACE["red"])
+
+    def _place_block(self, color: str) -> None:
+        """Carry the cube to its colour spot and LOWER it gently onto the table."""
+        pose = self.place_pose(color)
+        self._state = "placing"
+        self._message = "放到固定位置: " + str(color)
+        s2 = int(pose.get("2", 1260))
+        items = [{"channel": int(ch), "pulse": int(p)} for ch, p in pose.items()]
+        for it in items:
+            if it["channel"] == 2:
+                it["pulse"] = max(1150, s2 - 130)
+        self.controller.set_bus_servos(items, 1500)
+        self._sleep(1.8)
+        self._message = "缓缓下放"
+        for frac in (0.5, 0.8, 1.0):
+            target = int(round((s2 - 130) + 130 * frac))
+            self.controller.set_bus_servo(2, max(1150, target), 900)
+            self._sleep(1.0)
+        self._sleep(0.5)
+        self._message = "轻轻松开"
+        self.controller.set_bus_servo(6, 1180, 1100)
+        self._sleep(1.4)
+        self.controller.set_bus_servo(2, max(1150, s2 - 180), 1200)
+        self._sleep(1.2)
+
     def _jaw_samples(self) -> list:
         try:
             rows = json.loads(JAW_POINT_FILE.read_text(encoding="utf-8"))
@@ -1653,18 +1706,10 @@ class AutoPickService:
         # Recheck passed: reset the learned tweaks and carry the block.
         self._grasp_roll_override = 0
         self._lift_in_stages(lift_pose)
-        # Put the arm back down and OPEN the jaws.  Holding a cube in the jaws
-        # keeps the gripper servo loaded, and on this arm that shows up as a
-        # continuous buzz (arm 2 only buzzes when it is holding something too).
+        # Carry the cube to its colour spot and put it down gently.
         try:
-            self.controller.set_bus_servos([
-                {"channel": 2, "pulse": REF_SEEK[2]},
-                {"channel": 3, "pulse": REF_SEEK[3]},
-                {"channel": 4, "pulse": REF_SEEK[4]},
-            ], 1200)
-            self._sleep(1.4)
-            self.controller.set_bus_servo(6, 1180, 900)
-            self._sleep(1.0)
+            _colour = self._color if self._color not in (None, "auto", "any", "自动") else "red"
+            self._place_block(str(_colour))
         except Exception:
             pass
         self._state = "done"
