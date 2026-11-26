@@ -1725,7 +1725,16 @@ class AutoPickService:
         # HARD floor: the jaws were still reaching the table and propping the arm
         # up.  1200 keeps ~4 cm of clearance in every configuration; the far
         # case is handled by the forward nudge instead of extra depth.
-        grasp_shoulder_floor = 1200
+        # The table is HIGHER in shoulder terms when the arm is folded (block
+        # near the base) and LOWER when it is extended.  A fixed floor therefore
+        # always jammed one of the two cases.  Scale the floor with the elbow:
+        #   S3 ~1980 (folded, near block)  -> 1290
+        #   S3 ~1700 (extended, far block) -> 1150
+        try:
+            _s3 = int(self._pulse(3))
+            grasp_shoulder_floor = int(max(1150, min(1320, 1150 + (_s3 - 1700) * 0.5)))
+        except Exception:
+            grasp_shoulder_floor = 1200
         # The second photo shows the height is now right but the jaws stop
         # ~5 cm BEHIND the cube.  A far-only forward translation fixes that:
         # shoulder forward, elbow back by the matching amount so the height
