@@ -1345,10 +1345,13 @@ class AutoPickService:
         # 4) only now settle into the standard observation pose
         self._message = "放置完成，回到观察姿态"
         try:
+            # Park slightly FOLDED (S2 1600, S3 1990): that pose puts the arm's
+            # centre of mass nearer the base, so the shoulder/elbow servos are
+            # under less gravity load and stop buzzing at idle.
             self.controller.set_bus_servos([
-                {"channel": 2, "pulse": 1500},
-                {"channel": 3, "pulse": 1980},
-                {"channel": 4, "pulse": 730},
+                {"channel": 2, "pulse": 1600},
+                {"channel": 3, "pulse": 1990},
+                {"channel": 4, "pulse": 760},
             ], 1200)
             self._sleep(1.4)
         except Exception:
