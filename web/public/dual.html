@@ -202,15 +202,42 @@ ARMS.forEach(a=>{
               {s:[{channel:1,pulse:1560},{channel:2,pulse:1600},{channel:4,pulse:840}],t:700,d:900},
               {s:[{channel:1,pulse:1500},{channel:2,pulse:1680},{channel:4,pulse:880},{channel:6,pulse:1760}],t:700,d:900},
               {s:[{channel:1,pulse:1500},{channel:2,pulse:1520},{channel:4,pulse:740},{channel:6,pulse:1200}],t:700,d:900} ],
-    triangle:[ {s:[{channel:1,pulse:1360},{channel:2,pulse:1640}],t:700,d:800},
-               {s:[{channel:1,pulse:1640},{channel:2,pulse:1640}],t:700,d:800},
-               {s:[{channel:1,pulse:1500},{channel:2,pulse:1420}],t:700,d:800},
-               {s:[{channel:1,pulse:1360},{channel:2,pulse:1640}],t:700,d:800} ],
-    square:[ {s:[{channel:1,pulse:1350},{channel:2,pulse:1650}],t:650,d:760},
-             {s:[{channel:1,pulse:1650},{channel:2,pulse:1650}],t:650,d:760},
-             {s:[{channel:1,pulse:1650},{channel:2,pulse:1430}],t:650,d:760},
-             {s:[{channel:1,pulse:1350},{channel:2,pulse:1430}],t:650,d:760},
-             {s:[{channel:1,pulse:1500},{channel:2,pulse:1600}],t:650,d:760} ],
+    // 画三角：沿三条边直线插值，每边 12 个小步，连贯不僵硬
+    triangle: (()=>{
+      const A=[1300,1660], B=[1700,1660], C=[1500,1360];
+      const path=[A,B,C,A];
+      const pts=[];
+      for(let seg=0; seg<3; seg++){
+        const p0=path[seg], p1=path[seg+1];
+        for(let i=0;i<12;i++){
+          const k=i/12;
+          pts.push({s:[
+            {channel:1,pulse:Math.round(p0[0]+(p1[0]-p0[0])*k)},
+            {channel:2,pulse:Math.round(p0[1]+(p1[1]-p0[1])*k)},
+          ], t:110, d:120});
+        }
+      }
+      pts.push({s:[{channel:1,pulse:1500},{channel:2,pulse:1600}],t:300,d:400});
+      return pts;
+    })(),
+    // 画方块：四条边各 10 个小步
+    square: (()=>{
+      const A=[1340,1660], B=[1660,1660], C=[1660,1420], D=[1340,1420];
+      const path=[A,B,C,D,A];
+      const pts=[];
+      for(let seg=0; seg<4; seg++){
+        const p0=path[seg], p1=path[seg+1];
+        for(let i=0;i<10;i++){
+          const k=i/10;
+          pts.push({s:[
+            {channel:1,pulse:Math.round(p0[0]+(p1[0]-p0[0])*k)},
+            {channel:2,pulse:Math.round(p0[1]+(p1[1]-p0[1])*k)},
+          ], t:110, d:120});
+        }
+      }
+      pts.push({s:[{channel:1,pulse:1500},{channel:2,pulse:1600}],t:300,d:400});
+      return pts;
+    })(),
     yawn:  [ {s:[{channel:2,pulse:1880},{channel:3,pulse:2040},{channel:4,pulse:940},{channel:6,pulse:1120}],t:1200,d:1600},
              {s:[{channel:2,pulse:1780},{channel:3,pulse:1980},{channel:4,pulse:880}],t:900,d:1100},
              {s:[{channel:2,pulse:1600},{channel:3,pulse:1990},{channel:4,pulse:760},{channel:6,pulse:1200}],t:900,d:1100} ],
