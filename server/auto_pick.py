@@ -1323,8 +1323,10 @@ class AutoPickService:
         #    base is still parked is what keeps the jaws from sweeping through
         #    the cube we just put down.
         self._message = "先垂直抬起"
-        self.controller.set_bus_servo(2, max(1150, s2 - 300), 1400)
-        self._sleep(1.6)
+        # S2 LARGER = UP on this arm (smaller = lower).  The previous version had
+        # the sign the wrong way round and drove the jaws INTO the table.
+        self.controller.set_bus_servo(2, min(2150, s2 + 320), 1400)
+        self._sleep(1.7)
         # 2) open the jaws fully while already above the cube
         self.controller.set_bus_servo(6, 1150, 700)
         self._sleep(1.0)
