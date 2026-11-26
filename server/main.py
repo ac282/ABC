@@ -31,6 +31,36 @@ auto_pick = AutoPickService(controller)
 free_motion = FreeMotionService(controller)
 
 
+def _link_watchdog() -> None:
+    """Re-open the serial link automatically after a drop."""
+    last_port = {"value": None}
+    while True:
+        try:
+            state = controller.state() or {}
+            conn = state.get("connection") or {}
+            port = (conn.get("port") or "").strip()
+            if conn.get("open") and port:
+                last_port["value"] = port
+            elif last_port["value"] and not conn.get("open"):
+                available = []
+                try:
+                    from serial.tools import list_ports
+                    available = [p.device for p in list_ports.comports()]
+                except Exception:
+                    available = []
+                if not available or last_port["value"] in available:
+                    try:
+                        controller.connect(last_port["value"], 115200, "micropython")
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        time.sleep(3.0)
+
+
+threading.Thread(target=_link_watchdog, name="link-watchdog", daemon=True).start()
+
+
 class ConnectBody(BaseModel):
     port: str
     baudrate: int = Field(default=115200, ge=1200, le=3000000)
