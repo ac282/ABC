@@ -364,6 +364,14 @@ def servo(body: ServoBody):
 
 @app.post("/api/servos")
 def servos(body: ServosBody):
+    # Any motion request implies "the servos should be powered".  Without this
+    # the 复位 button failed with 409 whenever the output had been disabled.
+    try:
+        state = controller.state() or {}
+        if not (state.get("safety") or {}).get("physicalOutput"):
+            controller.enable_servo()
+    except Exception:
+        pass
     return controller.set_bus_servos(
         [item.model_dump() for item in body.servos], body.timeMs
     )

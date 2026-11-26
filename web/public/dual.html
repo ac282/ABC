@@ -115,6 +115,7 @@ ARMS.forEach(a=>{
   // 复位: back to the standard observation pose, jaws open.
   btnHome.onclick = async ()=>{
     try{
+      await post('/api/drive/enable');
       await post('/api/servos',{servos:[
         {channel:1,pulse:1500},{channel:2,pulse:1500},{channel:3,pulse:1980},
         {channel:4,pulse:730},{channel:5,pulse:1500},{channel:6,pulse:1150}
