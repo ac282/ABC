@@ -1163,23 +1163,29 @@ class AutoPickService:
                 if not getattr(self, "_roll_done", False):
                     self._roll_done = True
                     try:
-                        _ang = float(self._last.get("edge_angle", self._last.get("angle", 0.0)) or 0.0) % 90.0
-                        if _ang > 45.0:
-                            _ang -= 90.0
-                        if abs(_ang) > GRASP_ROLL_DEADBAND_DEG:
-                            _delta = int(round(_ang * 7.4))
-                            _ch = self._roll_channels()[0]
-                            _before = self._pulse(_ch)
+                        _ch = self._roll_channels()[0]
+                        for _iter in range(3):
+                            _ang = float(self._last.get("edge_angle", self._last.get("angle", 0.0)) or 0.0) % 90.0
+                            if _ang > 45.0:
+                                _ang -= 90.0
+                            if abs(_ang) <= GRASP_ROLL_DEADBAND_DEG:
+                                break
+                            _cur = self._pulse(_ch)
+                            _target = _cur + int(round(_ang * 7.4))
+                            if _target < 700 or _target > 2300:
+                                self._message = "腕部到限位，用大臂/底座配合找角度"
+                                break
                             self._message = "按方块的面转动爪子 " + str(round(_ang, 1)) + " 度"
-                            self.controller.set_bus_servo(_ch, max(700, min(2300, _before + _delta)), 700)
-                            self._sleep(1.0)
-                            # Do NOT verify by re-measuring: the box angle is
-                            # the CUBE'''s orientation and does not change when
-                            # the jaws rotate.  The old check therefore
-                            # cancelled every rotation and the grasp always
-                            # happened at the default jaw angle.
-                            confirmed = 0
-                            continue
+                            self.controller.set_bus_servo(_ch, _target, 600)
+                            self._sleep(0.9)
+                            # The box angle is the CUBE'''s orientation, so the
+                            # measured angle stays the same; the loop only
+                            # re-checks that the wrist really reached the
+                            # commanded value (it can be short at its limits).
+                            if abs(self._pulse(_ch) - _target) <= 12:
+                                break
+                        confirmed = 0
+                        continue
                     except Exception:
                         pass
                 # Two fresh frames at the same pose before closing the jaws.
