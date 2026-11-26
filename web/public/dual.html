@@ -40,8 +40,8 @@
 <main id="root"></main>
 <script>
 const ARMS = [
-  {id:1, api:'http://127.0.0.1:8765', cam:'http://127.0.0.1:8101/snapshot', port:'COM16'},
-  {id:2, api:'http://127.0.0.1:8766', cam:'http://127.0.0.1:8102/snapshot', port:'COM15'},
+  {id:1, api:'http://127.0.0.1:8765', cam:'http://127.0.0.1:8101/snapshot', port:'COM16', camPort:8101, comPort:'COM19'},
+  {id:2, api:'http://127.0.0.1:8766', cam:'http://127.0.0.1:8102/snapshot', port:'COM15', camPort:8102, comPort:'COM20'},
 ];
 const COLORS = [['auto','自动'],['red','红'],['green','绿'],['blue','蓝'],['yellow','黄']];
 
@@ -83,7 +83,9 @@ ARMS.forEach(a=>{
   const btnOpen = el('button',null,'松爪');
   const btnClose = el('button',null,'夹紧');
   const btnHome = el('button',null,'复位');
-  bar.append(btnConn, btnDrive, sel, btnGo, btnStop, btnOpen, btnClose, btnHome);
+  const btnReArm = el('button',null,'重连机械臂');
+  const btnReCam = el('button',null,'重启摄像头');
+  bar.append(btnConn, btnDrive, sel, btnGo, btnStop, btnOpen, btnClose, btnHome, btnReArm, btnReCam);
   const stat = el('div','stat','连接中…');
   wrap.append(head, view, bar, stat);
   document.getElementById('root').append(wrap);
@@ -100,6 +102,16 @@ ARMS.forEach(a=>{
   // Gripper: 松爪 opens the jaws (1150 us), 夹紧 closes them (1760 us).
   btnOpen.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1150}],timeMs:400}); stat.textContent='夹爪已松开'; }catch(e){ stat.textContent='松爪失败: '+e; } };
   btnClose.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1760}],timeMs:500}); stat.textContent='夹爪已夹紧'; }catch(e){ stat.textContent='夹紧失败: '+e; } };
+  btnReArm.onclick = async ()=>{
+    stat.textContent='正在重连机械臂…';
+    try{ await post('/api/device/reconnect'); stat.textContent='机械臂已重连'; }
+    catch(e){ stat.textContent='重连失败: '+e; }
+  };
+  btnReCam.onclick = async ()=>{
+    stat.textContent='正在重启摄像头…';
+    try{ await post('/api/camera/restart',{httpPort:a.camPort,comPort:a.comPort}); stat.textContent='摄像头已重启'; }
+    catch(e){ stat.textContent='重启失败: '+e; }
+  };
   // 复位: back to the standard observation pose, jaws open.
   btnHome.onclick = async ()=>{
     try{

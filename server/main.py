@@ -4,7 +4,9 @@ from __future__ import annotations
 import asyncio
 import os
 import platform
+import sys
 import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -192,6 +194,51 @@ async def websocket_state(websocket: WebSocket):
         pass
     except Exception:
         pass
+
+
+@app.post("/api/device/reconnect")
+def device_reconnect():
+    """Re-open the serial link on the port we were last using."""
+    state = controller.state() or {}
+    port = ((state.get("connection") or {}).get("port") or "").strip()
+    if not port:
+        return JSONResponse({"detail": "没有上次连接的端口，请手动连接"}, status_code=409)
+    try:
+        controller.disconnect()
+    except Exception:
+        pass
+    time.sleep(0.5)
+    return controller.connect(port, 115200, "micropython")
+
+
+@app.post("/api/camera/restart")
+def camera_restart(body: dict):
+    """Kill and relaunch the OpenMV MJPEG stream process."""
+    import subprocess
+    http_port = str(body.get("httpPort", "8101"))
+    com_port = str(body.get("comPort", "COM19"))
+    ps = (
+        "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+        "Where-Object { $_.CommandLine -like '*http-port " + http_port + "*' } | "
+        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    )
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=25)
+    except Exception:
+        pass
+    time.sleep(1.5)
+    try:
+        subprocess.Popen(
+            [sys.executable, "-u", "scripts/openmv_usb_mjpeg.py",
+             "--port", com_port, "--http-port", http_port],
+            cwd=str(Path(__file__).resolve().parents[1]),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except Exception as exc:
+        return JSONResponse({"detail": f"启动失败：{exc}"}, status_code=500)
+    time.sleep(3.0)
+    return {"ok": True, "httpPort": http_port, "comPort": com_port}
 
 
 @app.post("/api/device/connect")
