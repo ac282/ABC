@@ -471,11 +471,11 @@ def build_server() -> WebSocketTunnelMCP:
 
     @server.tool(
         "arm_play",
-        "机械臂互动动作。action 可选：nod(点头)、shake(摇头)、circle(画圈)、dance(跳舞)、grip(张合夹爪)、stretch(伸懒腰)。用户说“点个头/摇摇头/画个圈/跳个舞/动动夹爪/伸个懒腰”时调用。",
+        "机械臂互动动作。action 可用英文键或中文名：nod/点头、shake/摇头、circle/画圈、dance/跳舞、grip/张合夹爪、stretch/伸懒腰、salute/敬礼、clap/鼓掌、heart/比心、triangle/画三角、square/画方块、yawn/打哈欠、twist/扭腰、swing/摆臂、tap/敲桌面、raise/举手、wave2/挥手、point/指一下、flick/弹腕。用户说“比个心/敬礼/鼓个掌/画三角/画方块/打哈欠/扭腰/摆臂/敲桌子/举手/挥挥手/指一下/弹腕”等都要调用本工具。",
         {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "description": "nod/shake/circle/dance/grip/stretch"},
+                "action": {"type": "string", "description": "英文键或中文名，例如 heart 或 比心"},
             },
             "required": ["action"],
         },
@@ -573,6 +573,19 @@ def build_server() -> WebSocketTunnelMCP:
         }
 
         key = str(action or "nod").strip().lower()
+        # Chinese aliases so "比心" reaches the heart path even if the model
+        # passes the Chinese words through verbatim.
+        _alias = {"比心": "heart", "爱心": "heart", "敬礼": "salute", "鼓掌": "clap",
+                  "鼓掌两次": "clap", "画三角": "triangle", "三角形": "triangle",
+                  "画方块": "square", "方块": "square", "方形": "square",
+                  "打哈欠": "yawn", "哈欠": "yawn", "扭腰": "twist", "扭一扭": "twist",
+                  "摆臂": "swing", "摆摆手": "swing", "敲桌面": "tap", "敲桌子": "tap",
+                  "举手": "raise", "举手示意": "raise", "挥手": "wave2",
+                  "指一下": "point", "指一指": "point", "弹腕": "flick",
+                  "点头": "nod", "摇头": "shake", "画圈": "circle", "画个圈": "circle",
+                  "跳舞": "dance", "跳个舞": "dance", "夹爪": "grip", "张合夹爪": "grip",
+                  "伸懒腰": "stretch"}
+        key = _alias.get(key, _alias.get(key.replace(" ", ""), key))
         steps = plan.get(key) or plan["nod"]
         names = {"nod": "点头", "shake": "摇头", "circle": "画圈", "dance": "跳舞",
                  "grip": "张合夹爪", "stretch": "伸懒腰"}
