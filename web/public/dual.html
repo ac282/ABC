@@ -103,22 +103,23 @@ ARMS.forEach(a=>{
   // Gripper: 松爪 opens the jaws (1150 us), 夹紧 closes them (1760 us).
   btnOpen.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1150}],timeMs:400}); stat.textContent='夹爪已松开'; }catch(e){ stat.textContent='松爪失败: '+e; } };
   btnClose.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1760}],timeMs:500}); stat.textContent='夹爪已夹紧'; }catch(e){ stat.textContent='夹紧失败: '+e; } };
-  // 打招呼: raise the arm, wave the wrist three times, come back down.
+  // 打招呼: raise the arm, wave slowly for ~30 seconds, then come back down.
   btnWave.onclick = async ()=>{
-    stat.textContent='打招呼…';
-    const steps = [
-      {s:[{channel:2,pulse:1780},{channel:3,pulse:1980},{channel:4,pulse:840}], t:800, d:900},
-      {s:[{channel:5,pulse:1660}], t:400, d:450},
-      {s:[{channel:5,pulse:1340}], t:400, d:450},
-      {s:[{channel:5,pulse:1660}], t:400, d:450},
-      {s:[{channel:5,pulse:1500}], t:400, d:450},
-      {s:[{channel:2,pulse:1500},{channel:3,pulse:1980},{channel:4,pulse:730}], t:800, d:900},
-    ];
+    stat.textContent='打招呼（约 30 秒）…';
+    const sleep = (ms)=>new Promise(r=>setTimeout(r, ms));
     try{
-      for(const step of steps){
-        await post('/api/servos',{servos:step.s,timeMs:step.t});
-        await new Promise(r=>setTimeout(r, step.d));
+      await post('/api/servos',{servos:[{channel:2,pulse:1780},{channel:3,pulse:1980},{channel:4,pulse:840}],timeMs:1200});
+      await sleep(1500);
+      for(let i=0;i<8;i++){
+        await post('/api/servos',{servos:[{channel:5,pulse:1670}],timeMs:700});
+        await sleep(950);
+        await post('/api/servos',{servos:[{channel:5,pulse:1330}],timeMs:700});
+        await sleep(950);
       }
+      await post('/api/servos',{servos:[{channel:5,pulse:1500}],timeMs:600});
+      await sleep(700);
+      await post('/api/servos',{servos:[{channel:2,pulse:1500},{channel:3,pulse:1980},{channel:4,pulse:730}],timeMs:1200});
+      await sleep(1500);
       stat.textContent='你好呀！';
     }catch(e){ stat.textContent='打招呼失败: '+e; }
   };
