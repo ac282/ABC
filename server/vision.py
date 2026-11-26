@@ -46,14 +46,14 @@ _HUE_WINDOWS = {
     "red": ((0.0, 14.0), (334.0, 360.0)),
     "yellow": ((42.0, 72.0),),
     "green": ((85.0, 168.0),),
-    "blue": ((198.0, 248.0),),
+    "blue": ((185.0, 265.0),),
 }
 # Stricter saturation/value floors: the loose ones included the pale halo of
 # reflected light around a cube, which made the drawn box bigger than the cube
 # and shifted its centre.  These keep only the saturated body of the block.
 # Back to the previous floors: tightening them shifted the mask centre enough
 # that near grabs started closing on air.
-_SAT_MIN = {"red": 0.45, "yellow": 0.55, "green": 0.45, "blue": 0.62}
+_SAT_MIN = {"red": 0.45, "yellow": 0.55, "green": 0.45, "blue": 0.40}
 _VAL_MIN = {"red": 0.10, "yellow": 0.32, "green": 0.10, "blue": 0.12}
 
 
