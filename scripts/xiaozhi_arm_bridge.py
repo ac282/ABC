@@ -145,6 +145,19 @@ client = httpx.AsyncClient(base_url=ARM_BASE, timeout=8.0)
 ACTIVE_ARM = {"id": 1}
 
 
+def _circle_steps():
+    """Smooth circle: 32 tiny steps instead of 4 stiff corners."""
+    import math as _m
+    steps = []
+    for _lap in range(2):
+        for i in range(16):
+            a = (i / 16.0) * 2 * _m.pi
+            steps.append(([{"channel": 1, "pulse": int(round(1500 + 220 * _m.cos(a)))},
+                           {"channel": 2, "pulse": int(round(1530 + 150 * _m.sin(a)))}], 110, 120))
+    steps.append(([{"channel": 1, "pulse": 1500}, {"channel": 2, "pulse": 1600}], 300, 400))
+    return steps
+
+
 def _apply_arm_arg(arm) -> None:
     """Optional per-call arm selector: "2" routes this call to arm 2."""
     if arm is None:
@@ -444,11 +457,7 @@ def build_server() -> WebSocketTunnelMCP:
                 (S((1, 1300)), 600, 700), (S((1, 1700)), 600, 700),
                 (S((1, 1300)), 600, 700), (S((1, 1500)), 600, 700),
             ],
-            "circle": [
-                (S((1, 1300), (2, 1650)), 700, 800), (S((1, 1300), (2, 1380)), 700, 800),
-                (S((1, 1700), (2, 1380)), 700, 800), (S((1, 1700), (2, 1650)), 700, 800),
-                (S((1, 1500), (2, 1500)), 700, 800),
-            ],
+            "circle": _circle_steps(),
             "dance": [
                 (S((1, 1430), (2, 1620), (4, 830)), 600, 700),
                 (S((1, 1570), (2, 1490), (4, 700)), 600, 700),
