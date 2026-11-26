@@ -1923,11 +1923,26 @@ class AutoPickService:
     def _detect(self) -> dict:
         if self._cancel.is_set():
             raise AutoPickError("已停止")
+        # Ask for a frame NEWER than the one we measured last time.  Without it
+        # the server returned the latest *cached* JPEG, so right after a servo
+        # move we were often measuring the pre-move picture -- the classic
+        # cause of the alignment hunting and of "it adjusted the wrong way".
+        url = CAMERA_URL
         try:
-            with urllib.request.urlopen(CAMERA_URL, timeout=5) as response:
+            last_id = int(getattr(self, "_frame_id", -1))
+            if last_id >= 0:
+                sep = "&" if "?" in url else "?"
+                url = url + sep + "since=" + str(last_id)
+        except Exception:
+            pass
+        try:
+            with urllib.request.urlopen(url, timeout=5) as response:
                 frame = response.read()
+                try:
+                    self._frame_id = int(response.headers.get("X-Frame-Id", self._frame_id) or self._frame_id)
+                except Exception:
+                    pass
         except Exception as exc:
-            # No fresh frame: drop the last box instead of leaving it on screen.
             self._last = None
             raise AutoPickError(f"摄像头取图失败：{exc}") from exc
         # The eye-in-hand view often clips the block at the frame edge or fills

@@ -1,0 +1,234 @@
+"""Read JPEG frames from a patched OpenMV camera over USB CDC and serve MJPEG.
+
+The camera's main.py keeps its normal color-detection loop. The host sends one
+'b'F'' byte to request a frame; the camera replies with a 4-byte little-endian
+JPEG length followed by the JPEG bytes. No camera firmware is overwritten.
+
+Usage:
+    .\.venv\Scripts\python.exe -u scripts\openmv_usb_mjpeg.py --port COM19 --http-port 8101
+"""
+import argparse
+import hashlib
+import struct
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import serial
+
+
+class FrameReader:
+    def __init__(self, port, baudrate=115200):
+        self.port = port
+        self.baudrate = baudrate
+        self.condition = threading.Condition()
+        self.latest = None
+        self.frame_id = 0
+        self.error = None
+        self.stopped = False
+        self.serial = None
+        self.last_frame_at = time.time()
+        self.last_digest = None
+        self.last_change_at = time.time()
+        self.thread = threading.Thread(target=self._run, name="openmv-reader", daemon=True)
+
+    def start(self):
+        deadline = time.time() + 30.0
+        self.serial = None
+        while self.serial is None and time.time() < deadline:
+            try:
+                self.serial = serial.Serial(self.port, self.baudrate, timeout=1.0, write_timeout=1.0)
+            except Exception as exc:
+                print(f"[OPENMV] waiting for {self.port}: {exc}", flush=True)
+                time.sleep(0.5)
+        if self.serial is None:
+            raise RuntimeError(f"OpenMV port {self.port} did not appear")
+        time.sleep(0.2)
+        self.serial.reset_input_buffer()
+        self.last_frame_at = time.time()
+        self.thread.start()
+
+    def stop(self):
+        self.stopped = True
+        if self.serial:
+            try:
+                self.serial.close()
+            except Exception:
+                pass
+
+    def _read_exact(self, count):
+        data = bytearray()
+        deadline = time.time() + 2.0
+        while len(data) < count and time.time() < deadline:
+            chunk = self.serial.read(count - len(data))
+            if chunk:
+                data.extend(chunk)
+        return bytes(data)
+
+    def _recover(self):
+        """Soft-reboot the OpenMV and reopen the CDC port after a stall."""
+        print("[OPENMV] frame timeout, recovering", flush=True)
+        try:
+            if self.serial:
+                self.serial.close()
+        except Exception:
+            pass
+        time.sleep(0.5)
+        self.serial = None
+        deadline = time.time() + 15.0
+        while self.serial is None and time.time() < deadline and not self.stopped:
+            try:
+                self.serial = serial.Serial(self.port, self.baudrate, timeout=1.0, write_timeout=1.0)
+            except Exception as exc:
+                print(f"[OPENMV] reopen failed: {exc}", flush=True)
+                time.sleep(0.5)
+        if self.serial is None:
+            return
+        try:
+            time.sleep(0.3)
+            self.serial.reset_input_buffer()
+            self.serial.write(b"\x03\x04")
+            time.sleep(2.0)
+            self.serial.reset_input_buffer()
+            self.last_frame_at = time.time()
+            self.last_change_at = time.time()
+            self.last_digest = None
+            print("[OPENMV] recovery reset sent", flush=True)
+        except Exception as exc:
+            print(f"[OPENMV] recovery failed: {exc}", flush=True)
+
+    def _run(self):
+        while not self.stopped:
+            if time.time() - self.last_change_at > 6.0:
+                self._recover()
+                if self.stopped:
+                    break
+            try:
+                header = self._read_exact(4)
+                if len(header) != 4:
+                    continue
+                size = struct.unpack("<I", header)[0]
+                if size < 100 or size > 500000:
+                    self.serial.reset_input_buffer()
+                    continue
+                jpeg = self._read_exact(size)
+                if len(jpeg) != size:
+                    continue
+                if not jpeg.endswith(b"\xff\xd9"):
+                    jpeg = jpeg + b"\xff\xd9"
+                digest = hashlib.sha256(jpeg).digest()
+                with self.condition:
+                    if digest != self.last_digest:
+                        self.last_digest = digest
+                        self.last_change_at = time.time()
+                    self.latest = jpeg
+                    self.frame_id += 1
+                    self.last_frame_at = time.time()
+                    self.error = None
+                    self.condition.notify_all()
+            except Exception as exc:
+                with self.condition:
+                    self.error = f"{type(exc).__name__}: {exc}"
+                    self.condition.notify_all()
+                time.sleep(0.4)
+
+    def wait_frame(self, last_id, timeout=5.0):
+        with self.condition:
+            if self.latest is None:
+                self.condition.wait(timeout)
+            if self.latest is None or time.time() - self.last_change_at > 3.0:
+                return None, last_id
+            return self.latest, self.frame_id
+
+
+class Handler(BaseHTTPRequestHandler):
+    reader = None
+
+    def log_message(self, fmt, *args):
+        print("[HTTP]", fmt % args, flush=True)
+
+    def _headers(self, content_type, length=None, status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        if length is not None:
+            self.send_header("Content-Length", str(length))
+        self.end_headers()
+
+    def do_GET(self):
+        if self.path.startswith("/snapshot"):
+            # ?since=N  -> wait for a frame NEWER than N before answering.
+            # After a servo move the arm must not measure the pre-move image:
+            # that lag is what made the alignment loop oscillate.
+            since = -1
+            try:
+                query = self.path.split("?", 1)[1] if "?" in self.path else ""
+                for part in query.split("&"):
+                    if part.startswith("since="):
+                        since = int(part.split("=", 1)[1])
+            except Exception:
+                since = -1
+            frame, frame_id = self.reader.wait_frame(since, timeout=1.0)
+            if frame is None:
+                self._headers("text/plain; charset=utf-8", 10, 503)
+                self.wfile.write("NO FRAME\n".encode())
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(frame)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("X-Frame-Id", str(frame_id))
+            self.end_headers()
+            self.wfile.write(frame)
+            return
+        if self.path.startswith("/stream"):
+            self._headers("multipart/x-mixed-replace; boundary=frame")
+            last_id = -1
+            try:
+                while True:
+                    frame, frame_id = self.reader.wait_frame(last_id, timeout=5.0)
+                    if frame is None or frame_id == last_id:
+                        time.sleep(0.05)
+                        continue
+                    last_id = frame_id
+                    self.wfile.write(b"--frame\r\n")
+                    self.wfile.write(b"Content-Type: image/jpeg\r\n")
+                    self.wfile.write(f"Content-Length: {len(frame)}\r\n\r\n".encode())
+                    self.wfile.write(frame)
+                    self.wfile.write(b"\r\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        body = (
+            "<!doctype html><meta charset='utf-8'><title>OpenMV</title>"
+            "<style>body{background:#111;color:#eee;font-family:monospace;text-align:center}"
+            "img{max-width:96vw;border:1px solid #444}</style>"
+            "<h3>OpenMV USB MJPEG</h3><img src='/stream'>"
+            "<p><a style='color:#9cf' href='/snapshot'>snapshot</a></p>"
+        ).encode()
+        self._headers("text/html; charset=utf-8", len(body))
+        self.wfile.write(body)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", default="COM19")
+    parser.add_argument("--http-port", type=int, default=8101)
+    parser.add_argument("--baudrate", type=int, default=115200)
+    args = parser.parse_args()
+    reader = FrameReader(args.port, args.baudrate)
+    reader.start()
+    Handler.reader = reader
+    server = ThreadingHTTPServer(("127.0.0.1", args.http_port), Handler)
+    print(f"OPENMV {args.port} -> http://127.0.0.1:{args.http_port}/stream", flush=True)
+    try:
+        server.serve_forever()
+    finally:
+        reader.stop()
+
+
+if __name__ == "__main__":
+    main()
