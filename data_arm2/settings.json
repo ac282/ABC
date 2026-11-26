@@ -1,0 +1,45 @@
+{
+  "device": {
+    "port": "auto",
+    "baudrate": 115200,
+    "protocol": "monitor",
+    "autoConnect": true,
+    "monitorOnly": true
+  },
+  "motion": {
+    "speedOverride": 42,
+    "homeJoints": [
+      0.0,
+      -30.0,
+      70.0,
+      0.0,
+      48.0,
+      0.0
+    ],
+    "parkJoints": [
+      28.0,
+      -42.0,
+      84.0,
+      0.0,
+      38.0,
+      0.0
+    ],
+    "readyJoints": [
+      30.0,
+      -5.0,
+      60.0,
+      25.0,
+      70.0,
+      0.0
+    ]
+  },
+  "customProtocol": {
+    "label": "自定义 ASCII",
+    "move": "MOVJ {j1} {j2} {j3} {j4} {j5} {j6} V{speed}",
+    "enable": "SERVO ON",
+    "disable": "SERVO OFF",
+    "stop": "STOP",
+    "home": "HOME",
+    "gripper": "GRIP {value}"
+  }
+}
