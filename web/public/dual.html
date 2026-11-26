@@ -86,7 +86,11 @@ ARMS.forEach(a=>{
   const btnReArm = el('button',null,'重连机械臂');
   const btnReCam = el('button',null,'重启摄像头');
   const btnWave = el('button',null,'打招呼');
-  bar.append(btnConn, btnDrive, sel, btnGo, btnStop, btnOpen, btnClose, btnHome, btnWave, btnReArm, btnReCam);
+  const actSel = el('select');
+  [['nod','点头'],['shake','摇头'],['circle','画个圈'],['dance','跳个舞'],['grip','张合夹爪'],['stretch','伸懒腰']]
+    .forEach(([v,t])=>{ const o=el('option',null,t); o.value=v; actSel.append(o); });
+  const btnAct = el('button',null,'执行动作');
+  bar.append(btnConn, btnDrive, sel, btnGo, btnStop, btnOpen, btnClose, btnHome, btnWave, actSel, btnAct, btnReArm, btnReCam);
   const stat = el('div','stat','连接中…');
   wrap.append(head, view, bar, stat);
   document.getElementById('root').append(wrap);
@@ -143,6 +147,46 @@ ARMS.forEach(a=>{
       await step([{channel:2,pulse:1500},{channel:3,pulse:1980},{channel:4,pulse:730},{channel:5,pulse:1500}], 1200, 1400);
       stat.textContent='你好呀！';
     }catch(e){ stat.textContent='打招呼失败: '+e; }
+  };
+  // 互动动作：点头 / 摇头 / 画圈 / 跳舞 / 张合夹爪 / 伸懒腰
+  const ACTIONS = {
+    nod: [ {s:[{channel:2,pulse:1560},{channel:4,pulse:780}],t:500,d:600},
+           {s:[{channel:2,pulse:1500},{channel:4,pulse:730}],t:500,d:600},
+           {s:[{channel:2,pulse:1560},{channel:4,pulse:780}],t:500,d:600},
+           {s:[{channel:2,pulse:1500},{channel:4,pulse:730}],t:500,d:600} ],
+    shake: [ {s:[{channel:1,pulse:1420}],t:500,d:600},
+             {s:[{channel:1,pulse:1580}],t:500,d:600},
+             {s:[{channel:1,pulse:1420}],t:500,d:600},
+             {s:[{channel:1,pulse:1500}],t:500,d:600} ],
+    circle: [ {s:[{channel:1,pulse:1400},{channel:2,pulse:1560}],t:600,d:700},
+              {s:[{channel:1,pulse:1400},{channel:2,pulse:1460}],t:600,d:700},
+              {s:[{channel:1,pulse:1600},{channel:2,pulse:1460}],t:600,d:700},
+              {s:[{channel:1,pulse:1600},{channel:2,pulse:1560}],t:600,d:700},
+              {s:[{channel:1,pulse:1500},{channel:2,pulse:1500}],t:600,d:700} ],
+    dance: [ {s:[{channel:1,pulse:1380},{channel:2,pulse:1620},{channel:4,pulse:820}],t:600,d:700},
+             {s:[{channel:1,pulse:1620},{channel:2,pulse:1440},{channel:4,pulse:700}],t:600,d:700},
+             {s:[{channel:5,pulse:1660}],t:400,d:500},
+             {s:[{channel:5,pulse:1340}],t:400,d:500},
+             {s:[{channel:1,pulse:1500},{channel:2,pulse:1520},{channel:4,pulse:760}],t:600,d:700},
+             {s:[{channel:1,pulse:1500},{channel:2,pulse:1500},{channel:4,pulse:730},{channel:5,pulse:1500}],t:600,d:700} ],
+    grip: [ {s:[{channel:6,pulse:1720}],t:400,d:500},
+            {s:[{channel:6,pulse:1200}],t:400,d:500},
+            {s:[{channel:6,pulse:1720}],t:400,d:500},
+            {s:[{channel:6,pulse:1200}],t:400,d:500} ],
+    stretch: [ {s:[{channel:2,pulse:1900},{channel:3,pulse:2000},{channel:4,pulse:900},{channel:6,pulse:1180}],t:1200,d:1500},
+               {s:[{channel:2,pulse:1700},{channel:3,pulse:1900},{channel:4,pulse:820}],t:1000,d:1200},
+               {s:[{channel:2,pulse:1500},{channel:3,pulse:1980},{channel:4,pulse:730}],t:1000,d:1200} ],
+  };
+  btnAct.onclick = async ()=>{
+    const seq = ACTIONS[actSel.value] || [];
+    stat.textContent='执行互动动作…';
+    try{
+      for(const step of seq){
+        await post('/api/servos',{servos:step.s,timeMs:step.t});
+        await new Promise(r=>setTimeout(r, step.d));
+      }
+      stat.textContent='动作完成';
+    }catch(e){ stat.textContent='动作失败: '+e; }
   };
   btnReArm.onclick = async ()=>{
     stat.textContent='正在重连机械臂…';
