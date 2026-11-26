@@ -426,6 +426,13 @@ class AutoPickService:
             self._retry_depth = 0
             self._grasp_roll_override = 0
             self._cancel.clear()
+            # Make sure the servo output is actually enabled: forgetting this on
+            # one of the arms made its pick fail instantly with "物理输出未使能".
+            try:
+                if not (self.controller.state().get("safety") or {}).get("physicalOutput"):
+                    self.controller.enable_drive()
+            except Exception:
+                pass
             self._state = "running"
             self._message = f"自动寻找{self._color}物体"
             self._last = None
