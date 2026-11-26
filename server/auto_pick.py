@@ -1648,9 +1648,28 @@ class AutoPickService:
         # The action-group deltas are applied to the current (already extended)
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
-        # FINAL LOOK: the jaws just rotated and re-centred, so take one more
-        # frame and nudge the base/wrist so the descent lands ON the cube that
-        # the camera sees right now.
+        # COMPLETENESS GATE: if the cube is only half in view (touching a frame
+        # edge / much smaller than it should be at grasp range), back off and
+        # re-align instead of descending onto its edge.
+        try:
+            for _try in range(2):
+                _full = self._detect()
+                _ok = False
+                if self._color_ok(_full):
+                    _a = float(_full.get("area", 0))
+                    _border = int(_full.get("border", 0))
+                    _sq = float(_full.get("squareness", 1.0) or 1.0)
+                    _ok = (_border == 0 and _a >= 0.60 * 32554.0 and _sq >= 0.55)
+                if _ok:
+                    break
+                self._message = "方块没看全，退一点重新对准"
+                self.controller.set_bus_servo(2, min(2150, self._pulse(2) + 60), 500)
+                self._sleep(0.7)
+                self._approach_and_center()
+                self._last = self._detect()
+        except Exception:
+            pass
+        # FINAL LOOK: nudge so the descent lands on the cube seen right now.
         try:
             _chk = self._detect()
             if self._color_ok(_chk):
