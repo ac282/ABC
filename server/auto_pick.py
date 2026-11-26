@@ -1147,21 +1147,16 @@ class AutoPickService:
                             _ang -= 90.0
                         if abs(_ang) > GRASP_ROLL_DEADBAND_DEG:
                             _delta = int(round(_ang * 7.4))
+                            _ch = self._roll_channels()[0]
+                            _before = self._pulse(_ch)
                             self._message = "按方块的面转动爪子 " + str(round(_ang, 1)) + " 度"
-                            for _ch in self._roll_channels():
-                                _before = self._pulse(_ch)
-                                self.controller.set_bus_servo(_ch, max(700, min(2300, _before + _delta)), 600)
-                                self._sleep(0.8)
-                                _probe = self._detect()
-                                _after = float(_probe.get("edge_angle", _probe.get("angle", 0.0)) or 0.0) % 90.0
-                                if _after > 45.0:
-                                    _after -= 90.0
-                                if _probe.get("found") and abs(_after) < abs(_ang) - 1.5:
-                                    self._remember_roll_channel(_ch)
-                                    break
-                                # that axis did nothing useful: undo and try the next
-                                self.controller.set_bus_servo(_ch, _before, 500)
-                                self._sleep(0.6)
+                            self.controller.set_bus_servo(_ch, max(700, min(2300, _before + _delta)), 700)
+                            self._sleep(1.0)
+                            # Do NOT verify by re-measuring: the box angle is
+                            # the CUBE'''s orientation and does not change when
+                            # the jaws rotate.  The old check therefore
+                            # cancelled every rotation and the grasp always
+                            # happened at the default jaw angle.
                             confirmed = 0
                             continue
                     except Exception:
