@@ -181,6 +181,25 @@ def _square_steps():
     return _shape_steps([(1340, 1660), (1660, 1660), (1660, 1420), (1340, 1420)], 10)
 
 
+def _heart_steps():
+    """Heart outline from the classic parametric curve, 44 small steps."""
+    import math as _m
+    steps = []
+    n = 44
+    for i in range(n + 1):
+        t = (i / float(n)) * 2 * _m.pi
+        hx = 16 * (_m.sin(t) ** 3)
+        hy = (13 * _m.cos(t) - 5 * _m.cos(2 * t)
+              - 2 * _m.cos(3 * t) - _m.cos(4 * t))
+        steps.append(([{"channel": 1, "pulse": int(round(1500 + hx * 10))},
+                       {"channel": 2, "pulse": int(round(1530 + hy * 8))}], 110, 120))
+    steps.append(([{"channel": 1, "pulse": 1500}, {"channel": 2, "pulse": 1650},
+                   {"channel": 4, "pulse": 870}, {"channel": 6, "pulse": 1760}], 400, 600))
+    steps.append(([{"channel": 1, "pulse": 1500}, {"channel": 2, "pulse": 1600},
+                   {"channel": 4, "pulse": 760}, {"channel": 6, "pulse": 1200}], 400, 600))
+    return steps
+
+
 def _apply_arm_arg(arm) -> None:
     """Optional per-call arm selector: "2" routes this call to arm 2."""
     if arm is None:
@@ -499,12 +518,7 @@ def build_server() -> WebSocketTunnelMCP:
                 (S((6, 1780)), 260, 330), (S((6, 1180)), 260, 330),
                 (S((6, 1780)), 260, 330), (S((6, 1180)), 260, 330),
             ],
-            "heart": [
-                (S((1, 1440), (2, 1600), (4, 840), (6, 1500)), 700, 900),
-                (S((1, 1560), (2, 1600), (4, 840)), 700, 900),
-                (S((1, 1500), (2, 1680), (4, 880), (6, 1760)), 700, 900),
-                (S((1, 1500), (2, 1520), (4, 740), (6, 1200)), 700, 900),
-            ],
+            "heart": _heart_steps(),
             "triangle": _triangle_steps(),
             "square": _square_steps(),
             "yawn": [
