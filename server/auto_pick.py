@@ -1392,27 +1392,32 @@ class AutoPickService:
         return self.status()
 
     def _place_block(self, color: str) -> None:
-        """Carry the cube to its drop spot, LOWER it onto the table, release."""
+        """Carry the cube to its drop spot and LOWER it slowly onto the table."""
         pose = self.place_pose(color)
         self._state = "placing"
         self._message = "放到固定位置: " + str(color)
         s2 = int(pose.get("2", 1450))
-        # 1) travel to the spot a little HIGH so nothing is dragged across the table
+        # 1) travel to the spot a little HIGH (nothing is dragged on the table)
         items = [{"channel": int(ch), "pulse": int(p)} for ch, p in pose.items()]
         for it in items:
             if it["channel"] == 2:
                 it["pulse"] = max(1150, s2 - 140)
-        self.controller.set_bus_servos(items, 1300)
+        self.controller.set_bus_servos(items, 1600)
+        self._sleep(2.0)
+        # 2) descend SLOWLY in three small steps so the cube settles gently
+        self._message = "缓缓下放"
+        for frac in (0.45, 0.75, 1.0):
+            target = int(round((s2 - 140) + (s2 - (s2 - 140)) * frac))
+            self.controller.set_bus_servo(2, max(1150, target), 900)
+            self._sleep(1.1)
+        self._sleep(0.6)
+        # 3) release very slowly, wait for the cube to settle
+        self._message = "轻轻松开"
+        self.controller.set_bus_servo(6, 1180, 1200)
         self._sleep(1.6)
-        # 2) lower gently to the taught height (the cube is now just above the table)
-        self._message = "轻轻放下"
-        self.controller.set_bus_servo(2, max(1150, s2), 1000)
-        self._sleep(1.2)
-        # 3) release slowly, then lift straight up
-        self.controller.set_bus_servo(6, 1180, 700)
-        self._sleep(1.0)
-        self.controller.set_bus_servo(2, max(1150, s2 - 160), 900)
-        self._sleep(1.0)
+        # 4) rise straight up, slowly, so the jaws do not drag the cube
+        self.controller.set_bus_servo(2, max(1150, s2 - 190), 1300)
+        self._sleep(1.5)
 
     def _learn_rows(self) -> dict:
         try:
