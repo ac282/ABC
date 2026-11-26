@@ -100,6 +100,12 @@ GRIP_CLOSE_PULSE = 1760
 # two opposite corners instead.  Either diagonal is equivalent, so the sign of
 # the roll does not matter.
 GRASP_CORNER_MODE = True
+# Grasp-angle candidates, tried in order after a failure.  Offsets are applied
+# on TOP of the measured box angle, so every cube orientation has a plan:
+#   0    -> jaws parallel to two faces (square-on)
+#   45/-45 -> jaws across two opposite corners (diagonal)
+#   20,30  -> part face part corner (cube turned in between)
+GRASP_ANGLE_LADDER = [0, 45, -45, 20, -20, 30, -30, 60, -15, 75]
 GRASP_CORNER_THRESHOLD_DEG = 15.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
@@ -1809,10 +1815,11 @@ class AutoPickService:
         # The retry ladder is an OFFSET on top of the measured box angle, not a
         # replacement.  Replacing it made the gripper always turn to the same
         # fixed angle no matter how the cube was placed.
-        retry_roll = int(getattr(self, "_grasp_roll_override", 0) or 0)
-        if retry_roll:
-            rel_override = retry_roll if retry_roll <= 45 else retry_roll - 90
-            roll_offset = int(round((rel_angle + rel_override) * 7.4))
+        _idx = int(getattr(self, "_grasp_roll_index", 0) or 0)
+        _idx = max(0, min(len(GRASP_ANGLE_LADDER) - 1, _idx))
+        _extra = GRASP_ANGLE_LADDER[_idx]
+        if _extra:
+            roll_offset = int(round((rel_angle + _extra) * 7.4))
             roll_offset = max(-300, min(300, roll_offset))
         lift_pose = None
         grip_ok = False
@@ -1943,28 +1950,19 @@ class AutoPickService:
                 pass
             self._retry_depth = getattr(self, "_retry_depth", 0) + 1
             self._grasp_depth_offset = min(100, getattr(self, "_grasp_depth_offset", 0) + 20)
-            # LEARN: this angle failed at this size -> remember it, then pick the
-            # next angle from the table (never try a known-bad one twice in a row).
-            try:
-                band = int(max(0.0, before_area) // 8000)
-                self._learn_record(band, int(getattr(self, "_grasp_roll_override", 0)), False)
-                nxt = self._learn_next_angle(band, int(getattr(self, "_grasp_roll_override", 0)))
-            except Exception:
-                nxt = (getattr(self, "_grasp_roll_override", 0) + 15) % 90
-            self._grasp_roll_override = nxt
-            if self._retry_depth > 8:
-                # Never end on an empty gripper: go home and run the whole pick
-                # again (the operator can always press stop).
+            # Next candidate from the angle ladder (offset from the measured angle)
+            self._grasp_roll_index = min(len(GRASP_ANGLE_LADDER) - 1,
+                                         int(getattr(self, "_grasp_roll_index", 0)) + 1)
+            _cand = GRASP_ANGLE_LADDER[int(self._grasp_roll_index)]
+            if self._retry_depth > 9:
                 self._retry_depth = 0
                 self._grasp_depth_offset = 0
-                self._grasp_roll_override = 0
+                self._grasp_roll_index = 0
                 self._message = "多次没抓到，回正重新找方块再抓"
                 return self._freeze_and_grab(home=True)
             reason = "方块被推开了" if result == "moved" else "方块还在原位"
-            # Retry IN PLACE -- no homing, no re-search from scratch.  The arm is
-            # already standing over the cube; just re-aim with the next angle.
-            self._message = (f"{reason}：推测角度偏差，换到 "
-                             f"{getattr(self, '_grasp_roll_override', 0)}° 再试（第{self._retry_depth}次）")
+            self._message = (reason + "：换抓取方向 " + str(_cand) + " 度（相对方块的边）再试（第"
+                             + str(self._retry_depth) + "次）")
             return self._freeze_and_grab(home=False)
         # Recheck passed: learn where the cube sat for this distance, so the
         # next grasp of a similar distance aims straight at that point.
