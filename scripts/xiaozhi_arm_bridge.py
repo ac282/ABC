@@ -304,6 +304,42 @@ def build_server() -> WebSocketTunnelMCP:
             return f"准备机械臂失败：{exc}"
 
     @server.tool(
+        "arm_greet",
+        "让机械臂打招呼：和操控系统里「打招呼」按钮完全同一套动作，约 30 秒，六个关节依次动作。用户说“打个招呼/挥挥手/你好”时调用。",
+        {"type": "object", "properties": {}},
+    )
+    async def arm_greet():
+        def S(*items):
+            return [{"channel": ch, "pulse": int(p)} for ch, p in items]
+
+        async def step(servos, ms, wait):
+            await arm_post("/api/servos", {"servos": servos, "timeMs": int(ms)})
+            await asyncio.sleep(wait / 1000.0)
+
+        try:
+            await step(S((2, 1780), (3, 1960), (4, 860), (6, 1200)), 1200, 1500)
+            await step(S((1, 1390)), 1400, 1600)
+            await step(S((2, 1820), (4, 900)), 1200, 1400)
+            for _ in range(2):
+                await step(S((5, 1680)), 700, 950)
+                await step(S((5, 1320)), 700, 950)
+            await step(S((1, 1620)), 1600, 1800)
+            await step(S((3, 1880), (4, 800)), 1200, 1400)
+            await step(S((6, 1720)), 600, 800)
+            await step(S((6, 1200)), 600, 800)
+            await step(S((6, 1720)), 600, 800)
+            await step(S((6, 1200)), 600, 800)
+            for _ in range(2):
+                await step(S((5, 1660)), 700, 950)
+                await step(S((5, 1340)), 700, 950)
+            await step(S((1, 1500), (3, 1960), (4, 820)), 1400, 1600)
+            await step(S((2, 1500), (3, 1980), (4, 730), (5, 1500)), 1200, 1400)
+            return "你好呀！打招呼完成，大约 30 秒。"
+        except Exception as exc:
+            return f"打招呼失败：{exc}"
+
+
+    @server.tool(
         "arm_select",
         "切换当前操控的机械臂。用户说“控制一号机/二号机/第一台/第二台/切换机械臂”时调用。之后所有回中位、转关节、夹爪、抓取等指令都作用在这台上。",
         {
