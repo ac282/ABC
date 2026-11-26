@@ -349,6 +349,54 @@ def build_server() -> WebSocketTunnelMCP:
 
 
     @server.tool(
+        "arm_greet_all",
+        "让两台机械臂同时打招呼（和操控系统「打招呼」同一套动作，约 30 秒）。用户说“两台一起打招呼/两个都打招呼/一起挥手”时调用。",
+        {"type": "object", "properties": {}},
+    )
+    async def arm_greet_all():
+        def S(*items):
+            return [{"channel": ch, "pulse": int(p)} for ch, p in items]
+
+        async def send(which: int, servos, ms):
+            payload = {"servos": servos, "timeMs": int(ms)}
+            if which == 1:
+                await client.post("/api/servos", json=payload)
+            else:
+                await arm2_request("POST", "/api/servos", payload)
+
+        async def run(which: int):
+            async def step(servos, ms, wait):
+                try:
+                    await send(which, servos, ms)
+                except Exception:
+                    pass
+                await asyncio.sleep(wait / 1000.0)
+
+            await step(S((2, 1780), (3, 1960), (4, 860), (6, 1200)), 1200, 1500)
+            await step(S((1, 1390)), 1400, 1600)
+            await step(S((2, 1820), (4, 900)), 1200, 1400)
+            for _ in range(2):
+                await step(S((5, 1680)), 700, 950)
+                await step(S((5, 1320)), 700, 950)
+            await step(S((1, 1620)), 1600, 1800)
+            await step(S((3, 1880), (4, 800)), 1200, 1400)
+            await step(S((6, 1720)), 600, 800)
+            await step(S((6, 1200)), 600, 800)
+            await step(S((6, 1720)), 600, 800)
+            await step(S((6, 1200)), 600, 800)
+            for _ in range(2):
+                await step(S((5, 1660)), 700, 950)
+                await step(S((5, 1340)), 700, 950)
+            await step(S((1, 1500), (3, 1960), (4, 820)), 1400, 1600)
+            await step(S((2, 1500), (3, 1980), (4, 730), (5, 1500)), 1200, 1400)
+        try:
+            await asyncio.gather(run(1), run(2))
+            return "两台机械臂一起打完招呼啦，大约 30 秒。"
+        except Exception as exc:
+            return f"打招呼失败：{exc}"
+
+
+    @server.tool(
         "arm_play",
         "机械臂互动动作。action 可选：nod(点头)、shake(摇头)、circle(画圈)、dance(跳舞)、grip(张合夹爪)、stretch(伸懒腰)。用户说“点个头/摇摇头/画个圈/跳个舞/动动夹爪/伸个懒腰”时调用。",
         {
