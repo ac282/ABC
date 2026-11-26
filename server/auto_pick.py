@@ -100,6 +100,8 @@ GRIP_CLOSE_PULSE = 1760
 # the roll does not matter.
 GRASP_CORNER_MODE = True
 GRASP_CORNER_THRESHOLD_DEG = 15.0
+# Rotate the jaws whenever the measured face angle exceeds this (degrees).
+GRASP_ROLL_DEADBAND_DEG = 3.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
@@ -1134,9 +1136,28 @@ class AutoPickService:
             if (x_ok and y_ok and size_ok
                     and (x_stuck >= 2 or abs(err_x) <= 0.06)
                     and (y_stuck >= 2 or abs(err_y) <= 0.06)):
-                # Three fresh frames at the same pose before closing the jaws.
+                # ROTATE THE JAWS HERE, while still above the cube, then loop
+                # once more so the centring absorbs the swing.  Doing it during
+                # the descent pushed cubes out of the fingers.
+                if not getattr(self, "_roll_done", False):
+                    self._roll_done = True
+                    try:
+                        _ang = float(self._last.get("edge_angle", self._last.get("angle", 0.0)) or 0.0) % 90.0
+                        if _ang > 45.0:
+                            _ang -= 90.0
+                        if abs(_ang) > GRASP_ROLL_DEADBAND_DEG:
+                            _delta = int(round(_ang * 7.4))
+                            _s5 = self._pulse(5)
+                            self._message = "按方块的面转动爪子 " + str(round(_ang, 1)) + " 度"
+                            self.controller.set_bus_servo(5, max(700, min(2300, _s5 + _delta)), 600)
+                            self._sleep(0.9)
+                            confirmed = 0
+                            continue
+                    except Exception:
+                        pass
+                # Two fresh frames at the same pose before closing the jaws.
                 confirmed += 1
-                if confirmed >= 3:
+                if confirmed >= 2:
                     self._message = "已对准抓取位置"
                     return True
                 self._sleep(0.4)
@@ -1554,26 +1575,16 @@ class AutoPickService:
             self._sleep(0.8)
             centered[1] = n2
             centered[2] = n3
-        # Corner mode: only for a cube that is NOT square-on.
+        # The wrist is turned during ALIGNMENT (see _approach_and_center), so
+        # the descent must not rotate at all -- rotating at grasp time is what
+        # shoved cubes out of the fingers.
         roll_offset = 0
         rel_angle = 0.0
-        if GRASP_CORNER_MODE and self._last:
-            # Prefer the edge direction measured from the four box corners.
+        if self._last:
             base_angle = float(self._last.get("edge_angle", self._last.get("angle", 0.0)))
             rel_angle = base_angle % 90.0
             if rel_angle > 45.0:
                 rel_angle -= 90.0
-            if abs(rel_angle) > GRASP_CORNER_THRESHOLD_DEG:
-                # rotate onto the nearest diagonal of the cube
-                roll_offset = int(round((rel_angle - 45.0 * (1.0 if rel_angle >= 0 else -1.0)) * 7.4))
-                roll_offset = max(-300, min(300, roll_offset))
-        # Every failed attempt rotates the grasp angle a little further
-        # (0 -> 15 -> 30 -> 45 -> 60 -> 75 deg) so a block that slipped at one
-        # angle gets tried at another before the arm gives up on that spot.
-        retry_roll = getattr(self, "_grasp_roll_override", 0)
-        if retry_roll:
-            rel_override = retry_roll if retry_roll <= 45 else retry_roll - 90
-            roll_offset = int(round(rel_override * 7.4))
         lift_pose = None
         grip_ok = False
         for index, group in enumerate(REF_GRASP_FRONT):
