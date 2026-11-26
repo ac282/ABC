@@ -103,23 +103,44 @@ ARMS.forEach(a=>{
   // Gripper: 松爪 opens the jaws (1150 us), 夹紧 closes them (1760 us).
   btnOpen.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1150}],timeMs:400}); stat.textContent='夹爪已松开'; }catch(e){ stat.textContent='松爪失败: '+e; } };
   btnClose.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1760}],timeMs:500}); stat.textContent='夹爪已夹紧'; }catch(e){ stat.textContent='夹紧失败: '+e; } };
-  // 打招呼: raise the arm, wave slowly for ~30 seconds, then come back down.
+  // 打招呼: a ~30 s choreography that moves ALL six joints, not just the wrist.
   btnWave.onclick = async ()=>{
-    stat.textContent='打招呼（约 30 秒）…';
+    stat.textContent='打招呼（约 30 秒，各关节都会动）…';
     const sleep = (ms)=>new Promise(r=>setTimeout(r, ms));
+    const step = async (servos, ms, wait)=>{
+      await post('/api/servos',{servos, timeMs: ms});
+      await sleep(wait===undefined? ms+250 : wait);
+    };
     try{
-      await post('/api/servos',{servos:[{channel:2,pulse:1780},{channel:3,pulse:1980},{channel:4,pulse:840}],timeMs:1200});
-      await sleep(1500);
-      for(let i=0;i<8;i++){
-        await post('/api/servos',{servos:[{channel:5,pulse:1670}],timeMs:700});
-        await sleep(950);
-        await post('/api/servos',{servos:[{channel:5,pulse:1330}],timeMs:700});
-        await sleep(950);
+      // 1) 抬臂 + 张爪
+      await step([{channel:2,pulse:1780},{channel:3,pulse:1960},{channel:4,pulse:860},{channel:6,pulse:1200}], 1200, 1500);
+      // 2) 底座左转 15°
+      await step([{channel:1,pulse:1390}], 1400, 1600);
+      // 3) 大臂抬高 + 腕上扬
+      await step([{channel:2,pulse:1820},{channel:4,pulse:900}], 1200, 1400);
+      // 4) 腕部挥手 两个来回
+      for(let i=0;i<2;i++){
+        await step([{channel:5,pulse:1680}], 700, 950);
+        await step([{channel:5,pulse:1320}], 700, 950);
       }
-      await post('/api/servos',{servos:[{channel:5,pulse:1500}],timeMs:600});
-      await sleep(700);
-      await post('/api/servos',{servos:[{channel:2,pulse:1500},{channel:3,pulse:1980},{channel:4,pulse:730}],timeMs:1200});
-      await sleep(1500);
+      // 5) 底座右转 30°（从左侧扫到右侧）
+      await step([{channel:1,pulse:1620}], 1600, 1800);
+      // 6) 小臂前伸 + 腕下调（像探头看）
+      await step([{channel:3,pulse:1880},{channel:4,pulse:800}], 1200, 1400);
+      // 7) 张合夹爪两次
+      await step([{channel:6,pulse:1720}], 600, 800);
+      await step([{channel:6,pulse:1200}], 600, 800);
+      await step([{channel:6,pulse:1720}], 600, 800);
+      await step([{channel:6,pulse:1200}], 600, 800);
+      // 8) 腕部再挥两个来回
+      for(let i=0;i<2;i++){
+        await step([{channel:5,pulse:1660}], 700, 950);
+        await step([{channel:5,pulse:1340}], 700, 950);
+      }
+      // 9) 收回手臂、底座回中
+      await step([{channel:1,pulse:1500},{channel:3,pulse:1960},{channel:4,pulse:820}], 1400, 1600);
+      // 10) 回观察姿态
+      await step([{channel:2,pulse:1500},{channel:3,pulse:1980},{channel:4,pulse:730},{channel:5,pulse:1500}], 1200, 1400);
       stat.textContent='你好呀！';
     }catch(e){ stat.textContent='打招呼失败: '+e; }
   };
