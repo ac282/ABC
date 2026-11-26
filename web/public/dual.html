@@ -198,10 +198,23 @@ ARMS.forEach(a=>{
     clap:  [ {s:[{channel:6,pulse:1780}],t:260,d:330}, {s:[{channel:6,pulse:1180}],t:260,d:330},
              {s:[{channel:6,pulse:1780}],t:260,d:330}, {s:[{channel:6,pulse:1180}],t:260,d:330},
              {s:[{channel:6,pulse:1780}],t:260,d:330}, {s:[{channel:6,pulse:1180}],t:260,d:330} ],
-    heart: [ {s:[{channel:1,pulse:1440},{channel:2,pulse:1600},{channel:4,pulse:840},{channel:6,pulse:1500}],t:700,d:900},
-              {s:[{channel:1,pulse:1560},{channel:2,pulse:1600},{channel:4,pulse:840}],t:700,d:900},
-              {s:[{channel:1,pulse:1500},{channel:2,pulse:1680},{channel:4,pulse:880},{channel:6,pulse:1760}],t:700,d:900},
-              {s:[{channel:1,pulse:1500},{channel:2,pulse:1520},{channel:4,pulse:740},{channel:6,pulse:1200}],t:700,d:900} ],
+    // 比心：用爱心参数曲线插值，笔画连贯；最后夹爪闭合成“比心”
+    heart: (()=>{
+      const pts=[];
+      const N=44;
+      for(let i=0;i<=N;i++){
+        const t=(i/N)*Math.PI*2;
+        const hx=16*Math.pow(Math.sin(t),3);
+        const hy=13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t);
+        pts.push({s:[
+          {channel:1,pulse:Math.round(1500+hx*10)},
+          {channel:2,pulse:Math.round(1530+hy*8)},
+        ], t:110, d:120});
+      }
+      pts.push({s:[{channel:1,pulse:1500},{channel:2,pulse:1650},{channel:4,pulse:870},{channel:6,pulse:1760}],t:400,d:600});
+      pts.push({s:[{channel:1,pulse:1500},{channel:2,pulse:1600},{channel:4,pulse:760},{channel:6,pulse:1200}],t:400,d:600});
+      return pts;
+    })(),
     // 画三角：沿三条边直线插值，每边 12 个小步，连贯不僵硬
     triangle: (()=>{
       const A=[1300,1660], B=[1700,1660], C=[1500,1360];
