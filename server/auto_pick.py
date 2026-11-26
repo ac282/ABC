@@ -10,7 +10,6 @@ checked against the live frame, and the operation aborts if the blob is lost.
 from __future__ import annotations
 
 import json
-import math
 import os
 import threading
 import time
@@ -100,16 +99,7 @@ GRIP_CLOSE_PULSE = 1760
 # two opposite corners instead.  Either diagonal is equivalent, so the sign of
 # the roll does not matter.
 GRASP_CORNER_MODE = True
-# Grasp-angle candidates, tried in order after a failure.  Offsets are applied
-# on TOP of the measured box angle, so every cube orientation has a plan:
-#   0    -> jaws parallel to two faces (square-on)
-#   45/-45 -> jaws across two opposite corners (diagonal)
-#   20,30  -> part face part corner (cube turned in between)
-GRASP_ANGLE_LADDER = [0, 45, -45, 20, -20, 30, -30, 60, -15, 75]
-# Correct even small tilts: a cube turned 7 deg was left uncorrected and the
-# fingers then met a corner instead of two faces (that is the "fixed grab" the
-# operator kept seeing).  3 deg is below the detector's noise floor.
-GRASP_CORNER_THRESHOLD_DEG = 3.0
+GRASP_CORNER_THRESHOLD_DEG = 15.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
@@ -141,29 +131,13 @@ COLOR_ALIASES = {
     "yellow": "yellow", "黄": "yellow", "黄色": "yellow",
     "auto": "auto", "any": "auto", "自动": "auto",
 }
-# Every calibration/learning file lives under DATA_DIR, which the second arm
-# overrides with AXIS_DATA_DIR.  Without this both arms wrote into data\ and
-# overwrote each other's calibration (a real source of unstable grasps).
-DATA_DIR = Path(os.environ.get("AXIS_DATA_DIR") or (Path(__file__).resolve().parents[1] / "data"))
-TARGET_FILE = DATA_DIR / "auto_target.json"
-MARK_FILE = DATA_DIR / "auto_mark.json"
+TARGET_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_target.json"
+MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
 # Learned jaw point: every SUCCESSFUL grasp stores where the cube sat in the
 # frame at the moment of closing plus its apparent area.  The camera-to-jaw
 # offset projects differently near vs far, so one sample per distance is kept
 # and the closest one is used as the aim point (replaces hard-coded 0.60/0.55).
-JAW_POINT_FILE = DATA_DIR / "jaw_point.json"
-# Learned grasp angles per size band: {"a3": {"0": [ok, bad], "15": [..]}}
-LEARN_FILE = DATA_DIR / "grasp_learn.json"
-SUCCESS_FILE = DATA_DIR / "grasp_success.json"
-# Where each colour is dropped after a successful pick.  Teachable: jog the arm
-# to the spot and POST /api/auto/place-teach {"color":"red"} to store it.
-PLACE_FILE = DATA_DIR / "place_poses.json"
-DEFAULT_PLACE = {
-    "red":    {"1": 1340, "2": 1450, "3": 1900, "4": 820, "5": 1500},
-    "green":  {"1": 1640, "2": 1450, "3": 1900, "4": 820, "5": 1500},
-    "blue":   {"1": 1180, "2": 1450, "3": 1900, "4": 820, "5": 1500},
-    "yellow": {"1": 1800, "2": 1450, "3": 1900, "4": 820, "5": 1500},
-}
+JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
 # Defaults; a one-point calibration replaces them with the image position of
@@ -438,17 +412,7 @@ class AutoPickService:
             self._focus_holdoff = 0.0
             self._retry_depth = 0
             self._grasp_roll_override = 0
-            self._grasp_roll_index = 0
-            self._grasp_depth_offset = 0
-            self._height_gap_cm = 0.0
             self._cancel.clear()
-            # Make sure the servo output is actually enabled: forgetting this on
-            # one of the arms made its pick fail instantly with "物理输出未使能".
-            try:
-                if not (self.controller.state().get("safety") or {}).get("physicalOutput"):
-                    self.controller.enable_servo()
-            except Exception:
-                pass
             self._state = "running"
             self._message = f"自动寻找{self._color}物体"
             self._last = None
@@ -472,11 +436,8 @@ class AutoPickService:
 
     def stop(self) -> dict:
         self._cancel.set()
-        # HOLD the current pose instead of releasing the bus: calling
-        # stop_bus_servos made the gripper buzz continuously after every pick.
         try:
-            hold = [{"channel": ch, "pulse": int(self._pulse(ch))} for ch in range(1, 7)]
-            self.controller.set_bus_servos(hold, 400)
+            self.controller.stop_bus_servos()
         except Exception:
             pass
         with self._lock:
@@ -878,22 +839,6 @@ class AutoPickService:
         self._camera_misses = 0
         if not self._color_ok(det):
             return False
-        # Do not hunt again where we already DROPPED a cube: that spot is the
-        # "done" area, and picking the placed cube would loop forever.
-        try:
-            want = self._color if self._color not in (None, "auto", "any", "自动") else det.get("color")
-            if want:
-                # The placed cube is visible from a whole range of base angles,
-                # not just the exact drop angle -- widen the exclusion window a
-                # lot, otherwise the pan picks the placed cube back up.
-                drop_base = int(self.place_pose(str(want)).get("1", -9999))
-                # Only skip a CLOSE, LARGE sighting right at the drop angle.
-                # A wide window silently excluded the whole working area and the
-                # arm then never found a real cube.
-                if abs(int(self._pulse(1)) - drop_base) <= 150 and float(det.get("area", 0)) >= 6000:
-                    return False
-        except Exception:
-            pass
         if self._ref_target_ok(det):
             return True
         area = float(det.get("area", 0))
@@ -901,29 +846,8 @@ class AutoPickService:
         border = int(det.get("border", 0))
         # Only a compact, fairly solid patch is worth driving at.  Curtains,
         # denim and shadows fail the solidity test and must not stop the pan.
-        try:
-            sq = float(det.get("squareness", 1.0))
-        except Exception:
-            sq = 1.0
-        # CONFIRM the hit: a single frame of glint on a chair or a bottle is
-        # enough to stop the pan, which is how the arm started chasing things
-        # that are not cubes.  A real cube is still there 0.2 s later and has a
-        # similar size, and it is reasonably SOLID and square.
-        try:
-            if solidity < 0.52 or sq < 0.45:
-                return False
-            self._sleep(0.2)
-            again = self._detect()
-            if not self._color_ok(again):
-                return False
-            area2 = float(again.get("area", 0))
-            if area2 < 0.6 * area or area2 > 1.7 * area:
-                return False
-        except Exception:
-            pass
         if (det.get("found") and area >= SEARCH_BLOB_AREA
-                and solidity >= SEARCH_BLOB_SOLIDITY and border <= 1
-                ):
+                and solidity >= SEARCH_BLOB_SOLIDITY and border <= 1):
             # A blob that just failed to be reached must not trap the pan:
             # ignore hits for a few seconds and keep turning.
             if time.monotonic() < getattr(self, "_focus_holdoff", 0.0):
@@ -1059,44 +983,6 @@ class AutoPickService:
             self._move_joint(4, initial4 - self._pulse(4), 600)
         return False
 
-    def _success_rows(self) -> list:
-        try:
-            rows = json.loads(SUCCESS_FILE.read_text(encoding="utf-8"))
-            return rows if isinstance(rows, list) else []
-        except Exception:
-            return []
-
-    def _success_hint(self, area: float) -> dict:
-        """Successful config for a similar size, biased by known FAILURES."""
-        rows = [r for r in self._success_rows() if r.get("ok", True)]
-        if not rows or area <= 0:
-            return {}
-        best = min(rows, key=lambda r: abs(float(r.get("area", 1)) - area))
-        if abs(float(best.get("area", 1)) - area) > 0.15 * max(1.0, area):
-            return {}
-        return best
-
-    def _failure_bias(self, area: float) -> int:
-        """Extra depth to try when this size band has been failing."""
-        rows = [r for r in self._success_rows() if not r.get("ok", True)]
-        if not rows or area <= 0:
-            return 0
-        near = [r for r in rows if abs(float(r.get("area", 1)) - area) <= 0.20 * max(1.0, area)]
-        if len(near) >= 2:
-            return 15
-        if near:
-            return 8
-        return 0
-
-    def _remember_success(self, record: dict) -> None:
-        rows = self._success_rows()[-59:]
-        rows.append(record)
-        try:
-            SUCCESS_FILE.parent.mkdir(parents=True, exist_ok=True)
-            SUCCESS_FILE.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-        except Exception:
-            pass
-
     def _color_ok(self, detection: dict) -> bool:
         """Hard guard: only the SELECTED colour may ever be approached.
 
@@ -1120,15 +1006,6 @@ class AutoPickService:
             return False
         if float(detection.get("area", 0)) < SEARCH_BLOB_AREA:
             return False
-        # A cube face is close to square; a chair / curtain fold / bottle is not.
-        # Rejecting non-square blobs is what stops the box catching the wrong
-        # object (the colour test alone accepts them when lighting drifts).
-        try:
-            sq = float(detection.get("squareness", 1.0))
-            if sq < 0.45 and float(detection.get("area", 0)) < 4000:
-                return False
-        except Exception:
-            pass
         if float(detection.get("solidity", 1.0)) < SEARCH_BLOB_SOLIDITY:
             return False
         if int(detection.get("border", 0)) > 1:
@@ -1229,15 +1106,10 @@ class AutoPickService:
             # 9 cm camera-to-jaw offset means an "acceptable" area at arm's
             # length still leaves the jaws short.  Near blocks keep 0.82.
             ext_now = max(0, 1980 - self._pulse(2)) + max(0, 1980 - self._pulse(3))
-            # TIGHT size window: the jaw point moves with distance, so grasping
-            # anywhere between 0.82x and 1.75x of the reference area put the
-            # jaws on a different spot every time -- that is the intermittent
-            # "offset" the operator sees.  Require the cube to be at a
-            # consistent distance (0.94x-1.20x) before closing.
-            need = 0.94 if ext_now > 400 else 0.88
-            if area < need * target_area or area > 1.20 * target_area:
+            need = 0.95 if ext_now > 400 else 0.82
+            if area < need * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
-            elif need * target_area <= area <= 1.20 * target_area:
+            elif need * target_area <= area <= 1.75 * target_area:
                 size_ok = True
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
@@ -1246,7 +1118,7 @@ class AutoPickService:
                     and (y_stuck >= 2 or abs(err_y) <= 0.06)):
                 # Three fresh frames at the same pose before closing the jaws.
                 confirmed += 1
-                if confirmed >= 2:
+                if confirmed >= 3:
                     self._message = "已对准抓取位置"
                     return True
                 self._sleep(0.4)
@@ -1300,42 +1172,33 @@ class AutoPickService:
                     {"channel": 2, "pulse": max(APPROACH_SHOULDER_MIN, self._pulse_for(2, -5.0 if far else -3.5))},
                     {"channel": 3, "pulse": max(APPROACH_ELBOW_MIN, self._pulse_for(3, -7.0 if far else -5.0))},
                 ], 420)
-                self._sleep(0.18)
+                self._sleep(0.45)
                 if previous and area < previous * 1.03:
                     stall += 1
                 else:
                     stall = 0
                 previous = area
                 self._message = f"正在慢慢靠近方块（面积 {int(area)}）"
-                self._sleep(0.15)
+                self._sleep(0.5)
                 continue
             if not x_ok:
                 # Gains come from a measured image Jacobian: a 4 deg base move
                 # shifts the block by 0.09 in x, so 45 deg per unit error.
                 self._message = "慢慢校准左右"
-                _mx = self._adaptive_gain("x", err_x)
-                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0 * _mx)), 320):
+                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0)), 320):
                     x_stuck += 1
                 continue
             if not y_ok:
-                # Pick the actuator that can actually do the job: a far cube
-                # needs a big vertical move, and the wrist alone cannot make
-                # it (it saturates at its travel ends).  Use the shoulder when
-                # the error is large or the wrist is already near a stop.
-                wrist_now = self._pulse(4)
-                need_shoulder = (y_stuck >= 1 or abs(err_y) > 0.12
-                                 or wrist_now <= 740 or wrist_now >= 1270)
-                if need_shoulder:
-                    self._message = "大臂补偿上下（远端行程不够）"
-                    _my2 = self._adaptive_gain("y", err_y)
-                    _cap = 7.0 if abs(err_y) > 0.12 else 4.0
-                    _gain = 85.0 if abs(err_y) > 0.12 else 60.0
-                    if not self._step_axis(2, max(-_cap, min(_cap, -err_y * _gain * _my2)), 300):
+                if y_stuck >= 1:
+                    # The wrist is already at its stop; the shoulder moves the
+                    # picture vertically too (measured -0.067 per 4 deg).  This
+                    # is the "adjust the angle instead of giving up" path.
+                    self._message = "腕部到限位，用大臂校准上下"
+                    if not self._step_axis(2, max(-4.0, min(4.0, -err_y * 60.0)), 380):
                         y_stuck += 1
                 else:
                     self._message = "慢慢校准上下"
-                    _my = self._adaptive_gain("y", err_y)
-                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0 * _my)), 340):
+                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0)), 340):
                         y_stuck += 1
                 continue
             if area > SIZE_MAX_RATIO * target_area:
@@ -1343,10 +1206,10 @@ class AutoPickService:
                     {"channel": 2, "pulse": self._pulse_for(2, 3.0)},
                     {"channel": 3, "pulse": self._pulse_for(3, 2.0)},
                 ], 380)
-                self._sleep(0.18)
+                self._sleep(0.5)
                 self._message = f"退远一点（面积 {int(area)}）"
                 continue
-            self._sleep(0.12)
+            self._sleep(0.4)
         # Out of iterations.  Only grasp from here if the block really is
         # aligned -- a blind grab is what produced the air picks.
         final = self._detect()
@@ -1363,134 +1226,6 @@ class AutoPickService:
                 return True
         self._message = "对不准方块"
         return False
-
-    def _adaptive_gain(self, axis: str, err: float) -> float:
-        """Damped gain: if a correction made the error BIGGER, the next one on
-        that axis is halved.  This is what stops the final phase from pushing a
-        block that is already in position further away, especially at the far
-        left/right of the workspace where the pixel-per-degree ratio differs.
-        """
-        hist = getattr(self, "_err_hist", None)
-        if hist is None:
-            hist = self._err_hist = {}
-        mults = getattr(self, "_gain_mult", None)
-        if mults is None:
-            mults = self._gain_mult = {}
-        mult = mults.get(axis, 1.0)
-        prev = hist.get(axis)
-        if prev is not None and abs(err) > 0.045:
-            if abs(err) >= abs(prev) * 0.98:
-                mult = max(0.3, mult * 0.55)
-            else:
-                mult = min(1.0, mult * 1.2)
-        mults[axis] = mult
-        hist[axis] = err
-        return mult
-
-    def _colour_remaining(self, color: str) -> bool:
-        """True if another cube of this colour is still on the table."""
-        try:
-            self._state = "checking"
-            self._message = "检查桌面上还有没有同类方块"
-            det = self._detect()
-            if self._color_ok(det) and float(det.get("area", 0)) >= 800:
-                return True
-            self._focus_holdoff = 0.0
-            for edge in (SEARCH_BASE_MAX, SEARCH_BASE_MIN):
-                if self._pan_base(edge, 0, "检查桌面"):
-                    return True
-            return False
-        except Exception:
-            return False
-
-    def _place_poses(self) -> dict:
-        try:
-            data = json.loads(PLACE_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except Exception:
-            return {}
-
-    def place_pose(self, color: str) -> dict:
-        poses = self._place_poses()
-        return poses.get(color) or DEFAULT_PLACE.get(color) or DEFAULT_PLACE["red"]
-
-    def teach_place(self, color: str) -> dict:
-        pulses = {str(ch): int(self._pulse(ch)) for ch in range(1, 6)}
-        poses = self._place_poses()
-        poses[str(color)] = pulses
-        try:
-            PLACE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            PLACE_FILE.write_text(json.dumps(poses, ensure_ascii=False, indent=1), encoding="utf-8")
-        except Exception:
-            pass
-        with self._lock:
-            self._message = "放置位置已记录: " + str(pulses)
-        return self.status()
-
-    def _place_block(self, color: str) -> None:
-        """Carry the cube to its drop spot and LOWER it slowly onto the table."""
-        pose = self.place_pose(color)
-        self._state = "placing"
-        self._message = "放到固定位置: " + str(color)
-        s2 = int(pose.get("2", 1450))
-        # 1) travel to the spot a little HIGH (nothing is dragged on the table)
-        items = [{"channel": int(ch), "pulse": int(p)} for ch, p in pose.items()]
-        for it in items:
-            if it["channel"] == 2:
-                it["pulse"] = max(1150, s2 - 140)
-        self.controller.set_bus_servos(items, 1600)
-        self._sleep(2.0)
-        # 2) descend SLOWLY in three small steps so the cube settles gently
-        self._message = "缓缓下放"
-        for frac in (0.45, 0.75, 1.0):
-            target = int(round((s2 - 140) + (s2 - (s2 - 140)) * frac))
-            self.controller.set_bus_servo(2, max(1150, target), 900)
-            self._sleep(1.1)
-        self._sleep(0.6)
-        # 3) release very slowly, wait for the cube to settle
-        self._message = "轻轻松开"
-        self.controller.set_bus_servo(6, 1180, 1200)
-        self._sleep(1.6)
-        # 4) rise straight up, slowly, so the jaws do not drag the cube
-        self.controller.set_bus_servo(2, max(1150, s2 - 190), 1300)
-        self._sleep(1.5)
-
-    def _learn_rows(self) -> dict:
-        try:
-            data = json.loads(LEARN_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except Exception:
-            return {}
-
-    def _learn_record(self, band: int, angle: int, ok: bool) -> None:
-        data = self._learn_rows()
-        row = data.setdefault(f"a{band}", {})
-        entry = row.setdefault(str(int(angle) % 90), [0, 0])
-        entry[0 if ok else 1] += 1
-        try:
-            LEARN_FILE.parent.mkdir(parents=True, exist_ok=True)
-            LEARN_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        except Exception:
-            pass
-
-    def _learn_next_angle(self, band: int, failed_angle: int) -> int:
-        row = self._learn_rows().get(f"a{band}") or {}
-        scored = []
-        for key, val in row.items():
-            if not isinstance(val, list) or len(val) != 2:
-                continue
-            try:
-                ang = int(key)
-            except Exception:
-                continue
-            ok, bad = int(val[0]), int(val[1])
-            if ang == int(failed_angle) % 90 or bad > ok:
-                continue
-            scored.append((ok * 2 - bad, ang))
-        if scored:
-            scored.sort(reverse=True)
-            return scored[0][1]
-        return (int(failed_angle) + 15) % 90
 
     def _jaw_samples(self) -> list:
         try:
@@ -1741,31 +1476,6 @@ class AutoPickService:
         # The action-group deltas are applied to the current (already extended)
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
-        # ROTATE THE JAWS NOW (during calibration), not at grasp time.  Rolling
-        # the wrist while the fingers are already around the cube pushed it out
-        # of the jaws; doing it here, then re-centring, means the descent is a
-        # pure straight move.
-        try:
-            _pre = self._last or {}
-            _pre_angle = float(_pre.get("edge_angle", _pre.get("angle", 0.0)) or 0.0) % 90.0
-            if _pre_angle > 45.0:
-                _pre_angle -= 90.0
-            _idx0 = int(getattr(self, "_grasp_roll_index", 0) or 0)
-            _cand0 = GRASP_ANGLE_LADDER[max(0, min(len(GRASP_ANGLE_LADDER) - 1, _idx0))]
-            _roll_deg = _pre_angle + _cand0
-            if abs(_roll_deg) > 3.0:
-                _delta = int(round(_roll_deg * 7.4))
-                _s5 = self._pulse(5)
-                self._message = "抓取前先把爪子转到贴合方块的边"
-                self.controller.set_bus_servo(5, max(700, min(2300, _s5 + _delta)), 600)
-                self._sleep(0.9)
-                # rolling swings the jaws off centre -> re-aim before capturing
-                self._approach_and_center()
-                self._last = self._detect()
-                before_area = float((self._last or {}).get("area", before_area) or before_area)
-                self._pre_roll_applied = True
-        except Exception:
-            pass
         centered = [self._pulse(channel) for channel in range(1, 7)]
         grip_ok = False
         # Measured from the operator's photo of a far failure: the fingertips
@@ -1774,60 +1484,9 @@ class AutoPickService:
         # The far/near split MUST sit below the acceptance floor (0.82), or an
         # ordinary near grasp (area ~0.85-0.95) is misread as "far" and gets the
         # deep descent, which props the arm up on the table.
-        # OVERHEAD HEIGHT MEASUREMENT.  A monocular camera with a known pitch
-        # can measure how far the jaws are ABOVE the cube:
-        #   distance  d  = 18 cm * sqrt(32554 / area)      (calibrated at grasp)
-        #   angle err  θ = (cy - 0.55) * vfov             (vfov ~47 deg)
-        #   height     h = d * tan(θ)
-        # Far/high blocks have h well above zero; a block already at jaw height
-        # has h ~ 0 and needs NO extra descent.
-        try:
-            _area = max(1500.0, float(before_area))
-            _d_cm = 18.0 * (32554.0 / _area) ** 0.5
-            _cy = float((self._last or {}).get("center", [0.6, 0.55])[1])
-            _theta = (_cy - 0.55) * math.radians(47.0)
-            height_gap_cm = round(_d_cm * math.tan(_theta), 1)
-        except Exception:
-            height_gap_cm = 0.0
-        self._height_gap_cm = height_gap_cm
-        far_grasp = before_area < 0.70 * 32554.0 or height_gap_cm > 2.5
-        # FAR grasp depth, measured on the real arm: 120 us / floor 1000 drove
-        # the jaws into the table and the arm propped itself up.  80 us with a
-        # 1080 floor reaches the cube's body while keeping ~1.5 cm clearance.
-        # Height-driven depth: 1 cm of measured gap needs ~6 us of shoulder
-        # travel on this arm (7.4 us/deg, ~0.8 cm/deg at grasp extension).
-        # ARM-LENGTH GEOMETRY: with the arm at ~25 cm radius, 1 deg of shoulder
-        # travel is ~0.4 cm, and 1 deg is 7.4 us -> ~18 us per cm of height.
-        # The old coefficient (6) under-compensated by 3x, so far grasps kept
-        # closing in the air above the cube.
-        _h = float(getattr(self, "_height_gap_cm", 0.0) or 0.0)
-        # Less aggressive + hard cap: 17 us/cm drove the jaws into the table when
-        # the height estimate was slightly optimistic.
-        _per_cm = 12.0
-        far_extra = int(max(0, min(85, round(_h * _per_cm)))) if _h > 1.5 else 0
-        # Learned from previous SUCCESSES: a cube of this apparent size was
-        # grasped with a known depth/angle.  Use that configuration first.
-        _hint = self._success_hint(before_area)
-        if _hint:
-            try:
-                far_extra = int(_hint.get("depth_us", far_extra))
-                # Also start from the ANGLE that worked at this size last time.
-                # Only the DEPTH is reused; the grasp angle always follows the
-                # box that is in front of the camera right now.
-                self._message = "复用成功案例：深度 " + str(far_extra) + " µs"
-            except Exception:
-                pass
-        else:
-            # No success at this size yet: if it has FAILED here before, go a
-            # little deeper than the geometry alone suggests.
-            try:
-                _bias = self._failure_bias(before_area)
-                if _bias:
-                    far_extra = int(min(110, far_extra + _bias))
-                    self._message = "该区域曾失败，下探加深 " + str(_bias) + " µs"
-            except Exception:
-                pass
-        grasp_shoulder_floor = 1110 if far_grasp else 1150
+        far_grasp = before_area < 0.70 * 32554.0
+        far_extra = 120 if far_grasp else 0
+        grasp_shoulder_floor = 1000 if far_grasp else 1150
         # The second photo shows the height is now right but the jaws stop
         # ~5 cm BEHIND the cube.  A far-only forward translation fixes that:
         # shoulder forward, elbow back by the matching amount so the height
@@ -1846,44 +1505,22 @@ class AutoPickService:
         roll_offset = 0
         rel_angle = 0.0
         if GRASP_CORNER_MODE and self._last:
-            # Use the BOX angle (the drawn rectangle), not a single axis.
-            box_angle = self._last.get("angle")
-            edge_angle = self._last.get("edge_angle")
-            base_angle = float(edge_angle if edge_angle is not None else (box_angle or 0.0))
+            # Prefer the edge direction measured from the four box corners.
+            base_angle = float(self._last.get("edge_angle", self._last.get("angle", 0.0)))
             rel_angle = base_angle % 90.0
             if rel_angle > 45.0:
                 rel_angle -= 90.0
             if abs(rel_angle) > GRASP_CORNER_THRESHOLD_DEG:
-                roll_offset = int(round(rel_angle * 7.4))
-                roll_offset = max(-300, min(300, roll_offset))
-                # CLOSED-LOOP CHECK: try the roll, look at the box angle again.
-                # If the measured angle got WORSE, the wrist turns the other way
-                # on this arm -> flip the sign.  This removes the guesswork.
-                try:
-                    s5 = self._pulse(5)
-                    self.controller.set_bus_servo(5, max(700, min(2300, s5 + roll_offset)), 420)
-                    self._sleep(0.55)
-                    probe = self._detect()
-                    if probe.get("found"):
-                        after = float(probe.get("edge_angle", 0.0)) % 90.0
-                        if after > 45.0:
-                            after -= 90.0
-                        if abs(after) > abs(rel_angle) + 2.0:
-                            roll_offset = -roll_offset
-                    self.controller.set_bus_servo(5, max(700, min(2300, s5)), 420)
-                    self._sleep(0.45)
-                except Exception:
-                    pass
+                # rotate onto the nearest diagonal of the cube
+                roll_offset = int(round((rel_angle - 45.0 * (1.0 if rel_angle >= 0 else -1.0)) * 7.4))
                 roll_offset = max(-300, min(300, roll_offset))
         # Every failed attempt rotates the grasp angle a little further
         # (0 -> 15 -> 30 -> 45 -> 60 -> 75 deg) so a block that slipped at one
         # angle gets tried at another before the arm gives up on that spot.
-        # The retry ladder is an OFFSET on top of the measured box angle, not a
-        # replacement.  Replacing it made the gripper always turn to the same
-        # fixed angle no matter how the cube was placed.
-        # The wrist was already turned during calibration (see above), so the
-        # descent must NOT rotate again -- that is what pushed cubes out.
-        roll_offset = 0
+        retry_roll = getattr(self, "_grasp_roll_override", 0)
+        if retry_roll:
+            rel_override = retry_roll if retry_roll <= 45 else retry_roll - 90
+            roll_offset = int(round(rel_override * 7.4))
         lift_pose = None
         grip_ok = False
         for index, group in enumerate(REF_GRASP_FRONT):
@@ -1905,11 +1542,6 @@ class AutoPickService:
                 # descent so the jaws go around the cube instead of its corner.
                 pose[2] = max(grasp_shoulder_floor, pose[2] - 12 - far_extra - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
-                # Forward nudge at the moment of closing: the jaws used to stop
-                # short of the cube ("抓在方块前面").  shoulder forward + elbow
-                # back moves the tips forward ~1.5 cm at almost constant height.
-                pose[2] = max(grasp_shoulder_floor, pose[2] - 18)
-                pose[3] = min(2500, pose[3] + 16)
                 if roll_offset:
                     pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
@@ -1996,94 +1628,30 @@ class AutoPickService:
             # Whatever went wrong, do NOT poke blindly at the old spot: go back
             # through the full visual alignment (base + wrist + distance) and
             # grasp again, a little deeper each time.
-            # Record the FAILED configuration as well, so the next attempt at
-            # this size knows not to repeat it.
-            try:
-                _fcx, _fcy = (self._last or {}).get("center", [0.0, 0.0])
-                self._remember_success({
-                    "area": int(before_area), "ok": False,
-                    "cx": round(float(_fcx), 3), "cy": round(float(_fcy), 3),
-                    "base": int(centered[0]), "s2": int(centered[1]), "s3": int(centered[2]),
-                    "s4": int(centered[3]),
-                    "height_cm": round(float(getattr(self, "_height_gap_cm", 0.0) or 0.0), 1),
-                    "roll_deg": int(getattr(self, "_grasp_roll_override", 0)),
-                    "depth_us": int(far_extra),
-                })
-            except Exception:
-                pass
             self._retry_depth = getattr(self, "_retry_depth", 0) + 1
             self._grasp_depth_offset = min(100, getattr(self, "_grasp_depth_offset", 0) + 20)
-            # Next candidate from the angle ladder (offset from the measured angle)
-            self._grasp_roll_index = min(len(GRASP_ANGLE_LADDER) - 1,
-                                         int(getattr(self, "_grasp_roll_index", 0)) + 1)
-            _cand = GRASP_ANGLE_LADDER[int(self._grasp_roll_index)]
-            if self._retry_depth > 9:
-                self._retry_depth = 0
-                self._grasp_depth_offset = 0
-                self._grasp_roll_index = 0
-                self._message = "多次没抓到，回正重新找方块再抓"
-                return self._freeze_and_grab(home=True)
+            # ... and it also rotates the grasp angle for the next attempt.
+            self._grasp_roll_override = (getattr(self, "_grasp_roll_override", 0) + 15) % 90
+            if self._retry_depth > 5:
+                self._state = "error"
+                self._message = "多次重抓仍抓空，请把方块摆正或检查夹爪"
+                raise AutoPickError(self._message)
             reason = "方块被推开了" if result == "moved" else "方块还在原位"
-            self._message = (reason + "：换抓取方向 " + str(_cand) + " 度（相对方块的边）再试（第"
-                             + str(self._retry_depth) + "次）")
+            # Retry IN PLACE -- no homing, no re-search from scratch.  The arm is
+            # already standing over the cube; just re-aim with the next angle.
+            self._message = (f"{reason}：推测角度偏差，换到 "
+                             f"{getattr(self, '_grasp_roll_override', 0)}° 再试（第{self._retry_depth}次）")
             return self._freeze_and_grab(home=False)
         # Recheck passed: learn where the cube sat for this distance, so the
         # next grasp of a similar distance aims straight at that point.
-        # Only store a jaw point when the sighting is physically plausible
-        # (the stale frame after a grasp often has the cube at the top edge,
-        # which produced nonsense aims like cy=0.02).
         try:
             last = self._last or {}
             if last.get("found") and last.get("center"):
-                _cx, _cy = last["center"]
-                if 0.40 <= _cx <= 0.80 and 0.35 <= _cy <= 0.78:
-                    self._remember_jaw_point(before_area, _cx, _cy)
+                self._remember_jaw_point(before_area, last["center"][0], last["center"][1])
         except Exception:
             pass
-        # Recheck passed: archive the FULL configuration that actually worked.
-        try:
-            _cx, _cy = (self._last or {}).get("center", [0.0, 0.0])
-            self._remember_success({
-                "area": int(before_area),
-                "ok": True,
-                "cx": round(float(_cx), 3),
-                "cy": round(float(_cy), 3),
-                "base": int(centered[0]),
-                "s2": int(centered[1]),
-                "s3": int(centered[2]),
-                "s4": int(centered[3]),
-                "height_cm": round(float(getattr(self, "_height_gap_cm", 0.0) or 0.0), 1),
-                "roll_deg": int(getattr(self, "_grasp_roll_override", 0)),
-                "depth_us": int(far_extra),
-            })
-        except Exception:
-            pass
-        # Recheck passed: remember that this angle WORKS at this size, then
-        # reset the tweaks and carry the block.
-        try:
-            self._learn_record(int(max(0.0, before_area) // 8000),
-                               int(getattr(self, "_grasp_roll_override", 0)), True)
-        except Exception:
-            pass
+        # Recheck passed: reset the learned tweaks and carry the block.
         self._grasp_roll_override = 0
-        # Check the table BEFORE placing: more of this colour -> drop this one
-        # and immediately go for the next; none left -> drop and finish.
-        _colour = self._color if self._color not in (None, "auto", "any", "自动") else "red"
-        try:
-            more_left = self._colour_remaining(_colour)
-        except Exception:
-            more_left = False
-        try:
-            self._place_block(_colour)
-        except Exception:
-            pass
-        if more_left:
-            self._message = "还有同类方块，放下后继续抓"
-            self._lift_in_stages(lift_pose)
-            self._retry_depth = 0
-            self._grasp_depth_offset = 0
-            self._grasp_roll_override = 0
-            return self._freeze_and_grab(home=True)
         self._lift_in_stages(lift_pose)
         self._state = "done"
         self._message = "抓取成功（已回到抓取点复查，方块不在原位）"
@@ -2263,7 +1831,7 @@ class AutoPickService:
         else:
             result = detect_color(
                 frame, self._color,
-                min_fill=0.42, max_area_fraction=0.85, min_area=SEARCH_BLOB_MIN_AREA,
+                min_fill=SEARCH_BLOB_FILL, max_area_fraction=0.85, min_area=SEARCH_BLOB_MIN_AREA,
             )
         self._last = result
         self._last_at = time.monotonic()
