@@ -185,14 +185,14 @@ def _heart_steps():
     """Heart outline from the classic parametric curve, 44 small steps."""
     import math as _m
     steps = []
-    n = 44
+    n = 64
     for i in range(n + 1):
         t = (i / float(n)) * 2 * _m.pi
         hx = 16 * (_m.sin(t) ** 3)
         hy = (13 * _m.cos(t) - 5 * _m.cos(2 * t)
               - 2 * _m.cos(3 * t) - _m.cos(4 * t))
         steps.append(([{"channel": 1, "pulse": int(round(1500 + hx * 10))},
-                       {"channel": 2, "pulse": int(round(1530 + hy * 8))}], 110, 120))
+                       {"channel": 2, "pulse": int(round(1530 + hy * 8))}], 70, 75))
     steps.append(([{"channel": 1, "pulse": 1500}, {"channel": 2, "pulse": 1650},
                    {"channel": 4, "pulse": 870}, {"channel": 6, "pulse": 1760}], 400, 600))
     steps.append(([{"channel": 1, "pulse": 1500}, {"channel": 2, "pulse": 1600},
