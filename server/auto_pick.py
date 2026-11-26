@@ -1740,11 +1740,9 @@ class AutoPickService:
             try:
                 far_extra = int(_hint.get("depth_us", far_extra))
                 # Also start from the ANGLE that worked at this size last time.
-                _learned_roll = int(_hint.get("roll_deg", 0)) % 90
-                if _learned_roll:
-                    self._grasp_roll_override = _learned_roll
-                self._message = ("复用成功案例：深度 " + str(far_extra)
-                                 + " µs / 角度 " + str(_learned_roll) + "°")
+                # Only the DEPTH is reused; the grasp angle always follows the
+                # box that is in front of the camera right now.
+                self._message = "复用成功案例：深度 " + str(far_extra) + " µs"
             except Exception:
                 pass
         else:
@@ -1808,10 +1806,14 @@ class AutoPickService:
         # Every failed attempt rotates the grasp angle a little further
         # (0 -> 15 -> 30 -> 45 -> 60 -> 75 deg) so a block that slipped at one
         # angle gets tried at another before the arm gives up on that spot.
-        retry_roll = getattr(self, "_grasp_roll_override", 0)
+        # The retry ladder is an OFFSET on top of the measured box angle, not a
+        # replacement.  Replacing it made the gripper always turn to the same
+        # fixed angle no matter how the cube was placed.
+        retry_roll = int(getattr(self, "_grasp_roll_override", 0) or 0)
         if retry_roll:
             rel_override = retry_roll if retry_roll <= 45 else retry_roll - 90
-            roll_offset = int(round(rel_override * 7.4))
+            roll_offset = int(round((rel_angle + rel_override) * 7.4))
+            roll_offset = max(-300, min(300, roll_offset))
         lift_pose = None
         grip_ok = False
         for index, group in enumerate(REF_GRASP_FRONT):
