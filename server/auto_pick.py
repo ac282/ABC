@@ -133,18 +133,21 @@ COLOR_ALIASES = {
     "yellow": "yellow", "黄": "yellow", "黄色": "yellow",
     "auto": "auto", "any": "auto", "自动": "auto",
 }
-TARGET_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_target.json"
-MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
+# Data dir per instance: arm 2 starts with AXIS_DATA_DIR=data_arm2, otherwise
+# both arms write into data\ and overwrite each other's calibration.
+DATA_DIR = Path(os.environ.get("AXIS_DATA_DIR") or (Path(__file__).resolve().parents[1] / "data"))
+TARGET_FILE = DATA_DIR / "auto_target.json"
+MARK_FILE = DATA_DIR / "auto_mark.json"
 # Learned jaw point: every SUCCESSFUL grasp stores where the cube sat in the
 # frame at the moment of closing plus its apparent area.  The camera-to-jaw
 # offset projects differently near vs far, so one sample per distance is kept
 # and the closest one is used as the aim point (replaces hard-coded 0.60/0.55).
-JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
+JAW_POINT_FILE = DATA_DIR / "jaw_point.json"
 # Fixed drop positions (overridable in data/place_poses.json):
 #   red -> left end, green -> beside red, blue -> right end, yellow -> beside blue
-PLACE_FILE = Path(__file__).resolve().parents[1] / "data" / "place_poses.json"
+PLACE_FILE = DATA_DIR / "place_poses.json"
 # Which servo actually spins the jaws (4 or 5) is measured per arm and stored.
-WRIST_AXIS_FILE = Path(__file__).resolve().parents[1] / "data" / "wrist_axis.json"
+WRIST_AXIS_FILE = DATA_DIR / "wrist_axis.json"
 DEFAULT_PLACE = {
     "red":    {"1": 980,  "2": 1350, "3": 1860, "4": 790, "5": 1500},
     "green":  {"1": 1210, "2": 1350, "3": 1860, "4": 790, "5": 1500},
