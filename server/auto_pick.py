@@ -138,19 +138,23 @@ COLOR_ALIASES = {
     "yellow": "yellow", "黄": "yellow", "黄色": "yellow",
     "auto": "auto", "any": "auto", "自动": "auto",
 }
-TARGET_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_target.json"
-MARK_FILE = Path(__file__).resolve().parents[1] / "data" / "auto_mark.json"
+# Every calibration/learning file lives under DATA_DIR, which the second arm
+# overrides with AXIS_DATA_DIR.  Without this both arms wrote into data\ and
+# overwrote each other's calibration (a real source of unstable grasps).
+DATA_DIR = Path(os.environ.get("AXIS_DATA_DIR") or (Path(__file__).resolve().parents[1] / "data"))
+TARGET_FILE = DATA_DIR / "auto_target.json"
+MARK_FILE = DATA_DIR / "auto_mark.json"
 # Learned jaw point: every SUCCESSFUL grasp stores where the cube sat in the
 # frame at the moment of closing plus its apparent area.  The camera-to-jaw
 # offset projects differently near vs far, so one sample per distance is kept
 # and the closest one is used as the aim point (replaces hard-coded 0.60/0.55).
-JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
+JAW_POINT_FILE = DATA_DIR / "jaw_point.json"
 # Learned grasp angles per size band: {"a3": {"0": [ok, bad], "15": [..]}}
-LEARN_FILE = Path(__file__).resolve().parents[1] / "data" / "grasp_learn.json"
-SUCCESS_FILE = Path(__file__).resolve().parents[1] / "data" / "grasp_success.json"
+LEARN_FILE = DATA_DIR / "grasp_learn.json"
+SUCCESS_FILE = DATA_DIR / "grasp_success.json"
 # Where each colour is dropped after a successful pick.  Teachable: jog the arm
 # to the spot and POST /api/auto/place-teach {"color":"red"} to store it.
-PLACE_FILE = Path(__file__).resolve().parents[1] / "data" / "place_poses.json"
+PLACE_FILE = DATA_DIR / "place_poses.json"
 DEFAULT_PLACE = {
     "red":    {"1": 1340, "2": 1450, "3": 1900, "4": 820, "5": 1500},
     "green":  {"1": 1640, "2": 1450, "3": 1900, "4": 820, "5": 1500},
@@ -431,6 +435,9 @@ class AutoPickService:
             self._focus_holdoff = 0.0
             self._retry_depth = 0
             self._grasp_roll_override = 0
+            self._grasp_roll_index = 0
+            self._grasp_depth_offset = 0
+            self._height_gap_cm = 0.0
             self._cancel.clear()
             # Make sure the servo output is actually enabled: forgetting this on
             # one of the arms made its pick fail instantly with "物理输出未使能".
