@@ -883,7 +883,7 @@ class AutoPickService:
         # cube can look elongated at the frame edge).
         if (det.get("found") and area >= SEARCH_BLOB_AREA
                 and solidity >= SEARCH_BLOB_SOLIDITY and border <= 1
-                and (sq >= 0.6 or area >= 8000)):
+                ):
             # A blob that just failed to be reached must not trap the pan:
             # ignore hits for a few seconds and keep turning.
             if time.monotonic() < getattr(self, "_focus_holdoff", 0.0):
@@ -1085,7 +1085,7 @@ class AutoPickService:
         # object (the colour test alone accepts them when lighting drifts).
         try:
             sq = float(detection.get("squareness", 1.0))
-            if sq < 0.62 and float(detection.get("area", 0)) < 9000:
+            if sq < 0.45 and float(detection.get("area", 0)) < 4000:
                 return False
         except Exception:
             pass
