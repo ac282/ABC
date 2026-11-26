@@ -1135,13 +1135,25 @@ class AutoPickService:
                 pass
             err_x = cx - target_cx
             err_y = cy - target_cy
-            if abs(err_x) > 0.06:
+            # VERY CLOSE blocks (near the base, cube fills much of the frame)
+            # cannot be pushed to the nominal aim point -- the arm is already
+            # as close as it gets, and forcing it produced front/back misses.
+            # Accept a wider deadband there and let the final nudge finish.
+            _tol = 0.045
+            _tol_bad = 0.06
+            try:
+                if area > 1.15 * 32554.0:
+                    _tol = 0.11
+                    _tol_bad = 0.14
+            except Exception:
+                pass
+            if abs(err_x) > _tol_bad:
                 x_ok = False
-            elif abs(err_x) < 0.045:
+            elif abs(err_x) < _tol:
                 x_ok = True
-            if abs(err_y) > 0.06:
+            if abs(err_y) > _tol_bad:
                 y_ok = False
-            elif abs(err_y) < 0.045:
+            elif abs(err_y) < _tol:
                 y_ok = True
             # FAR blocks must be brought genuinely close before closing: the
             # 9 cm camera-to-jaw offset means an "acceptable" area at arm's
