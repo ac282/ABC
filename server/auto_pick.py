@@ -106,7 +106,10 @@ GRASP_CORNER_MODE = True
 #   45/-45 -> jaws across two opposite corners (diagonal)
 #   20,30  -> part face part corner (cube turned in between)
 GRASP_ANGLE_LADDER = [0, 45, -45, 20, -20, 30, -30, 60, -15, 75]
-GRASP_CORNER_THRESHOLD_DEG = 15.0
+# Correct even small tilts: a cube turned 7 deg was left uncorrected and the
+# fingers then met a corner instead of two faces (that is the "fixed grab" the
+# operator kept seeing).  3 deg is below the detector's noise floor.
+GRASP_CORNER_THRESHOLD_DEG = 3.0
 # Extra shoulder descent applied to the lower/close groups: the factory depth
 # stopped with the jaws at the cube's top corner ("只抓到边角").  45 us is about
 # 2.5 cm at the wrist; raise it if the jaws still close too high.
