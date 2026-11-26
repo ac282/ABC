@@ -1319,20 +1319,33 @@ class AutoPickService:
         self._message = "轻轻松开"
         self.controller.set_bus_servo(6, 1180, 1100)
         self._sleep(1.4)
-        self.controller.set_bus_servo(2, max(1150, s2 - 180), 1200)
-        self._sleep(1.2)
-        # Back to the standard observation pose so the next pick starts clean.
+        # 1) LIFT STRAIGHT UP first, still at the drop base: rising while the
+        #    base is still parked is what keeps the jaws from sweeping through
+        #    the cube we just put down.
+        self._message = "先垂直抬起"
+        self.controller.set_bus_servo(2, max(1150, s2 - 300), 1400)
+        self._sleep(1.6)
+        # 2) open the jaws fully while already above the cube
+        self.controller.set_bus_servo(6, 1150, 700)
+        self._sleep(1.0)
+        # 3) swing back to the neutral base HIGH UP, away from the placed cubes
+        self._message = "高处回位"
+        self.controller.set_bus_servos([
+            {"channel": 1, "pulse": 1500},
+            {"channel": 3, "pulse": 1980},
+            {"channel": 4, "pulse": 800},
+            {"channel": 5, "pulse": 1500},
+        ], 1600)
+        self._sleep(1.9)
+        # 4) only now settle into the standard observation pose
         self._message = "放置完成，回到观察姿态"
         try:
             self.controller.set_bus_servos([
-                {"channel": 1, "pulse": 1500},
                 {"channel": 2, "pulse": 1500},
                 {"channel": 3, "pulse": 1980},
                 {"channel": 4, "pulse": 730},
-                {"channel": 5, "pulse": 1500},
-                {"channel": 6, "pulse": 1180},
-            ], 1500)
-            self._sleep(1.8)
+            ], 1200)
+            self._sleep(1.4)
         except Exception:
             pass
 
