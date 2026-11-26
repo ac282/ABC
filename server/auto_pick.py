@@ -1741,6 +1741,31 @@ class AutoPickService:
         # The action-group deltas are applied to the current (already extended)
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
+        # ROTATE THE JAWS NOW (during calibration), not at grasp time.  Rolling
+        # the wrist while the fingers are already around the cube pushed it out
+        # of the jaws; doing it here, then re-centring, means the descent is a
+        # pure straight move.
+        try:
+            _pre = self._last or {}
+            _pre_angle = float(_pre.get("edge_angle", _pre.get("angle", 0.0)) or 0.0) % 90.0
+            if _pre_angle > 45.0:
+                _pre_angle -= 90.0
+            _idx0 = int(getattr(self, "_grasp_roll_index", 0) or 0)
+            _cand0 = GRASP_ANGLE_LADDER[max(0, min(len(GRASP_ANGLE_LADDER) - 1, _idx0))]
+            _roll_deg = _pre_angle + _cand0
+            if abs(_roll_deg) > 3.0:
+                _delta = int(round(_roll_deg * 7.4))
+                _s5 = self._pulse(5)
+                self._message = "抓取前先把爪子转到贴合方块的边"
+                self.controller.set_bus_servo(5, max(700, min(2300, _s5 + _delta)), 600)
+                self._sleep(0.9)
+                # rolling swings the jaws off centre -> re-aim before capturing
+                self._approach_and_center()
+                self._last = self._detect()
+                before_area = float((self._last or {}).get("area", before_area) or before_area)
+                self._pre_roll_applied = True
+        except Exception:
+            pass
         centered = [self._pulse(channel) for channel in range(1, 7)]
         grip_ok = False
         # Measured from the operator's photo of a far failure: the fingertips
@@ -1856,12 +1881,9 @@ class AutoPickService:
         # The retry ladder is an OFFSET on top of the measured box angle, not a
         # replacement.  Replacing it made the gripper always turn to the same
         # fixed angle no matter how the cube was placed.
-        _idx = int(getattr(self, "_grasp_roll_index", 0) or 0)
-        _idx = max(0, min(len(GRASP_ANGLE_LADDER) - 1, _idx))
-        _extra = GRASP_ANGLE_LADDER[_idx]
-        if _extra:
-            roll_offset = int(round((rel_angle + _extra) * 7.4))
-            roll_offset = max(-300, min(300, roll_offset))
+        # The wrist was already turned during calibration (see above), so the
+        # descent must NOT rotate again -- that is what pushed cubes out.
+        roll_offset = 0
         lift_pose = None
         grip_ok = False
         for index, group in enumerate(REF_GRASP_FRONT):
