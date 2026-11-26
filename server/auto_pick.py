@@ -1289,6 +1289,19 @@ class AutoPickService:
         """Carry the cube to its colour spot and LOWER it gently onto the table."""
         pose = self.place_pose(color)
         self._state = "placing"
+        # Show the cube to the operator: one visible wrist turn before carrying
+        # it to the drop spot.
+        try:
+            self._message = "展示一下再放下"
+            _s5 = self._pulse(5)
+            self.controller.set_bus_servo(5, max(700, min(2300, _s5 + 180)), 700)
+            self._sleep(0.8)
+            self.controller.set_bus_servo(5, max(700, min(2300, _s5 - 120)), 900)
+            self._sleep(0.9)
+            self.controller.set_bus_servo(5, _s5, 700)
+            self._sleep(0.6)
+        except Exception:
+            pass
         self._message = "放到固定位置: " + str(color)
         s2 = int(pose.get("2", 1260))
         items = [{"channel": int(ch), "pulse": int(p)} for ch, p in pose.items()]

@@ -85,7 +85,8 @@ ARMS.forEach(a=>{
   const btnHome = el('button',null,'复位');
   const btnReArm = el('button',null,'重连机械臂');
   const btnReCam = el('button',null,'重启摄像头');
-  bar.append(btnConn, btnDrive, sel, btnGo, btnStop, btnOpen, btnClose, btnHome, btnReArm, btnReCam);
+  const btnWave = el('button',null,'打招呼');
+  bar.append(btnConn, btnDrive, sel, btnGo, btnStop, btnOpen, btnClose, btnHome, btnWave, btnReArm, btnReCam);
   const stat = el('div','stat','连接中…');
   wrap.append(head, view, bar, stat);
   document.getElementById('root').append(wrap);
@@ -102,6 +103,25 @@ ARMS.forEach(a=>{
   // Gripper: 松爪 opens the jaws (1150 us), 夹紧 closes them (1760 us).
   btnOpen.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1150}],timeMs:400}); stat.textContent='夹爪已松开'; }catch(e){ stat.textContent='松爪失败: '+e; } };
   btnClose.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1760}],timeMs:500}); stat.textContent='夹爪已夹紧'; }catch(e){ stat.textContent='夹紧失败: '+e; } };
+  // 打招呼: raise the arm, wave the wrist three times, come back down.
+  btnWave.onclick = async ()=>{
+    stat.textContent='打招呼…';
+    const steps = [
+      {s:[{channel:2,pulse:1780},{channel:3,pulse:1980},{channel:4,pulse:840}], t:800, d:900},
+      {s:[{channel:5,pulse:1660}], t:400, d:450},
+      {s:[{channel:5,pulse:1340}], t:400, d:450},
+      {s:[{channel:5,pulse:1660}], t:400, d:450},
+      {s:[{channel:5,pulse:1500}], t:400, d:450},
+      {s:[{channel:2,pulse:1500},{channel:3,pulse:1980},{channel:4,pulse:730}], t:800, d:900},
+    ];
+    try{
+      for(const step of steps){
+        await post('/api/servos',{servos:step.s,timeMs:step.t});
+        await new Promise(r=>setTimeout(r, step.d));
+      }
+      stat.textContent='你好呀！';
+    }catch(e){ stat.textContent='打招呼失败: '+e; }
+  };
   btnReArm.onclick = async ()=>{
     stat.textContent='正在重连机械臂…';
     try{ await post('/api/device/reconnect'); stat.textContent='机械臂已重连'; }
