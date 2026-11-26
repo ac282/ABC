@@ -1299,6 +1299,35 @@ class AutoPickService:
         self._message = "对不准方块"
         return False
 
+    def _descend_until_close(self, target_s2: int, floor: int = 1180) -> int:
+        """Step the shoulder down until the cube stops getting bigger.
+
+        A fixed depth cannot know where the table is.  The cube\'s apparent
+        area grows as the jaws approach; when it stops growing the jaws are
+        right at the cube (or the table) and further descent only jams the
+        arm into the table.  Returns the shoulder pulse actually used.
+        """
+        cur = int(self._pulse(2))
+        target_s2 = max(floor, min(2150, int(target_s2)))
+        last_area = 0.0
+        stalled = 0
+        while cur > target_s2:
+            step = min(55, cur - target_s2)
+            cur -= step
+            self.controller.set_bus_servo(2, cur, 380)
+            self._sleep(0.45)
+            det = self._detect()
+            area = float(det.get("area", 0)) if self._color_ok(det) else 0.0
+            if last_area and area < last_area * 1.03:
+                stalled += 1
+                if stalled >= 2:
+                    self._message = "已贴近方块，停止下探"
+                    break
+            else:
+                stalled = 0
+            last_area = max(last_area, area)
+        return cur
+
     def _place_poses(self) -> dict:
         try:
             data = json.loads(PLACE_FILE.read_text(encoding="utf-8"))
@@ -1745,7 +1774,14 @@ class AutoPickService:
                 if roll_offset:
                     pose[5] = max(700, min(2300, pose[5] + roll_offset))
             if index == 3:
-                # Squeeze a little harder than the factory value.
+                # Before closing, descend by MEASUREMENT: step down until the
+                # cube stops getting bigger (that is where the jaws meet it).
+                # A fixed depth kept jamming the fingers into the table.
+                try:
+                    _used = self._descend_until_close(pose[2], floor=grasp_shoulder_floor)
+                    pose[2] = _used
+                except Exception:
+                    pass
                 pose[6] = GRIP_CLOSE_PULSE
             if index == 4:
                 # Lift in stages: one fast 800 us swing throws the block out.
