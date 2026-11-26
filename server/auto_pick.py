@@ -1963,10 +1963,15 @@ class AutoPickService:
             return self._freeze_and_grab(home=False)
         # Recheck passed: learn where the cube sat for this distance, so the
         # next grasp of a similar distance aims straight at that point.
+        # Only store a jaw point when the sighting is physically plausible
+        # (the stale frame after a grasp often has the cube at the top edge,
+        # which produced nonsense aims like cy=0.02).
         try:
             last = self._last or {}
             if last.get("found") and last.get("center"):
-                self._remember_jaw_point(before_area, last["center"][0], last["center"][1])
+                _cx, _cy = last["center"]
+                if 0.40 <= _cx <= 0.80 and 0.35 <= _cy <= 0.78:
+                    self._remember_jaw_point(before_area, _cx, _cy)
         except Exception:
             pass
         # Recheck passed: archive the FULL configuration that actually worked.
