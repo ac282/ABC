@@ -1353,23 +1353,15 @@ class AutoPickService:
             pass
 
     def _roll_channels(self) -> list:
-        """Which servo spins the jaws: try the remembered one first, then the
-        other.  The operator suspects S4 (wrist pitch) on this arm; S5 (wrist
-        roll) is what we used before.  Whichever actually changes the measured
-        box angle wins and is remembered per arm in the data dir."""
-        saved = None
-        try:
-            saved = int(json.loads(WRIST_AXIS_FILE.read_text(encoding="utf-8")).get("channel"))
-        except Exception:
-            saved = None
-        order = [saved] if saved in (4, 5) else []
-        order += [c for c in (5, 4) if c not in order]
-        return order
+        """Which servo spins the jaws.  S5 (wrist ROLL) rotates the gripper about
+        its own axis -- that is the one that changes the jaw direction.  S4 is
+        wrist PITCH and only tilts the view, so it must never be used here."""
+        return [5]
 
     def _remember_roll_channel(self, channel: int) -> None:
         try:
             WRIST_AXIS_FILE.parent.mkdir(parents=True, exist_ok=True)
-            WRIST_AXIS_FILE.write_text(json.dumps({"channel": int(channel)}), encoding="utf-8")
+            WRIST_AXIS_FILE.write_text(json.dumps({"channel": 5}), encoding="utf-8")
         except Exception:
             pass
 
