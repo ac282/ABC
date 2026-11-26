@@ -430,7 +430,7 @@ class AutoPickService:
             # one of the arms made its pick fail instantly with "物理输出未使能".
             try:
                 if not (self.controller.state().get("safety") or {}).get("physicalOutput"):
-                    self.controller.enable_drive()
+                    self.controller.enable_servo()
             except Exception:
                 pass
             self._state = "running"
