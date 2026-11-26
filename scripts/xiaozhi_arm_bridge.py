@@ -158,6 +158,29 @@ def _circle_steps():
     return steps
 
 
+def _shape_steps(vertices, per_edge: int, steps_extra=None):
+    """Interpolate a closed polygon into smooth small steps."""
+    steps = []
+    pts = list(vertices) + [vertices[0]]
+    for seg in range(len(vertices)):
+        x0, y0 = pts[seg]
+        x1, y1 = pts[seg + 1]
+        for i in range(per_edge):
+            k = i / float(per_edge)
+            steps.append(([{"channel": 1, "pulse": int(round(x0 + (x1 - x0) * k))},
+                           {"channel": 2, "pulse": int(round(y0 + (y1 - y0) * k))}], 110, 120))
+    steps.append(([{"channel": 1, "pulse": 1500}, {"channel": 2, "pulse": 1600}], 300, 400))
+    return steps
+
+
+def _triangle_steps():
+    return _shape_steps([(1300, 1660), (1700, 1660), (1500, 1360)], 12)
+
+
+def _square_steps():
+    return _shape_steps([(1340, 1660), (1660, 1660), (1660, 1420), (1340, 1420)], 10)
+
+
 def _apply_arm_arg(arm) -> None:
     """Optional per-call arm selector: "2" routes this call to arm 2."""
     if arm is None:
@@ -482,15 +505,8 @@ def build_server() -> WebSocketTunnelMCP:
                 (S((1, 1500), (2, 1680), (4, 880), (6, 1760)), 700, 900),
                 (S((1, 1500), (2, 1520), (4, 740), (6, 1200)), 700, 900),
             ],
-            "triangle": [
-                (S((1, 1360), (2, 1640)), 700, 800), (S((1, 1640), (2, 1640)), 700, 800),
-                (S((1, 1500), (2, 1420)), 700, 800), (S((1, 1360), (2, 1640)), 700, 800),
-            ],
-            "square": [
-                (S((1, 1350), (2, 1650)), 650, 760), (S((1, 1650), (2, 1650)), 650, 760),
-                (S((1, 1650), (2, 1430)), 650, 760), (S((1, 1350), (2, 1430)), 650, 760),
-                (S((1, 1500), (2, 1600)), 650, 760),
-            ],
+            "triangle": _triangle_steps(),
+            "square": _square_steps(),
             "yawn": [
                 (S((2, 1880), (3, 2040), (4, 940), (6, 1120)), 1200, 1600),
                 (S((2, 1780), (3, 1980), (4, 880)), 900, 1100),
