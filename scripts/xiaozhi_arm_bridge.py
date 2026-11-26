@@ -223,16 +223,34 @@ def build_server() -> WebSocketTunnelMCP:
 
     @server.tool(
         "arm_status",
-        "查询当前实际连接了几台机械臂、主机和镜像端口、物理输出和六路脉宽。",
+        "查询当前连接了几台机械臂、各自的端口和脉宽。用户问连接几台时调用。",
         {"type": "object", "properties": {}},
     )
     async def arm_status():
+        lines = []
+        count = 0
         try:
-            state = await arm_get("/api/state")
-            count = connected_arm_count(state)
-            return f"当前实际连接 {count} 台机械臂。" + summary(state)
+            st1 = await arm_get("/api/state")
+            conn1 = st1.get("connection") or {}
+            ok1 = bool(conn1.get("open")) and bool((st1.get("safety") or {}).get("physicalOutput"))
+            count += 1 if ok1 else 0
+            p1 = str(conn1.get("port") or "无")
+            lines.append("1号机 " + p1 + (" 已连接" if ok1 else " 未连接"))
         except Exception as exc:
-            return f"机械臂服务不可用：{exc}"
+            lines.append("1号机 服务不可用: " + str(exc))
+        try:
+            if await arm2_online():
+                st2 = await arm2_request("GET", "/api/state")
+                conn2 = st2.get("connection") or {}
+                ok2 = bool(conn2.get("open")) and bool((st2.get("safety") or {}).get("physicalOutput"))
+                count += 1 if ok2 else 0
+                p2 = str(conn2.get("port") or "无")
+                lines.append("2号机 " + p2 + (" 已连接" if ok2 else " 未连接"))
+            else:
+                lines.append("2号机 服务未启动")
+        except Exception as exc:
+            lines.append("2号机 读取失败: " + str(exc))
+        return "共连接 " + str(count) + " 台机械臂；" + "；".join(lines)
 
     @server.tool(
         "arm_prepare",
