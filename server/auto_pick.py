@@ -877,7 +877,10 @@ class AutoPickService:
                 # not just the exact drop angle -- widen the exclusion window a
                 # lot, otherwise the pan picks the placed cube back up.
                 drop_base = int(self.place_pose(str(want)).get("1", -9999))
-                if abs(int(self._pulse(1)) - drop_base) <= 320:
+                # Only skip a CLOSE, LARGE sighting right at the drop angle.
+                # A wide window silently excluded the whole working area and the
+                # arm then never found a real cube.
+                if abs(int(self._pulse(1)) - drop_base) <= 150 and float(det.get("area", 0)) >= 6000:
                     return False
         except Exception:
             pass
@@ -967,21 +970,24 @@ class AutoPickService:
         """
         self._state = "searching"
         self._message = "底座转一整圈找方块"
-        # ONE inspection pass only: full circle, then a single forearm band,
-        # then give up (the caller reports "巡查完成").  Looping forever made
-        # the arm patrol non-stop and keep hunting after the table was empty.
-        if self._pan_base(SEARCH_BASE_MAX, 0, "顺时针"):
-            return True
-        if self._pan_base(SEARCH_BASE_MIN, 0, "逆时针"):
-            return True
-        self._message = "整圈未找到，小臂换一层再看一遍"
-        if self._shift_forearm(SEARCH_FOREARM_FIRST_DIR * SEARCH_FOREARM_STEP_DEG):
-            if self._pan_base(SEARCH_BASE_MAX, 1, "顺时针"):
+        band = 0
+        forearm_dir = SEARCH_FOREARM_FIRST_DIR
+        while not self._cancel.is_set():
+            band += 1
+            # One full turn of the base: all the way to one stop, then all the
+            # way back.  No window, no anchoring -- every direction is covered
+            # on every pass, so the arm cannot end up staring at one side.
+            if self._pan_base(SEARCH_BASE_MAX, band, "顺时针"):  # label=clockwise
                 return True
-            if self._pan_base(SEARCH_BASE_MIN, 1, "逆时针"):
+            if self._pan_base(SEARCH_BASE_MIN, band, "逆时针"):
                 return True
-        self._state = "idle"
-        self._message = "巡查完成，桌面上没有找到目标方块"
+            # A whole circle at this height found nothing: move the forearm one
+            # small band and go round again.
+            self._message = f"整圈未找到，小臂换层（第{band}层）"
+            if not self._shift_forearm(forearm_dir * SEARCH_FOREARM_STEP_DEG):
+                forearm_dir = -forearm_dir
+                self._shift_forearm(forearm_dir * SEARCH_FOREARM_STEP_DEG)
+            self._sleep(0.2)
         return False
 
     def _ref_search(self) -> bool:
