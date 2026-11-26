@@ -456,8 +456,11 @@ class AutoPickService:
 
     def stop(self) -> dict:
         self._cancel.set()
+        # HOLD the current pose instead of releasing the bus: calling
+        # stop_bus_servos made the gripper buzz continuously after every pick.
         try:
-            self.controller.stop_bus_servos()
+            hold = [{"channel": ch, "pulse": int(self._pulse(ch))} for ch in range(1, 7)]
+            self.controller.set_bus_servos(hold, 400)
         except Exception:
             pass
         with self._lock:
@@ -2197,7 +2200,7 @@ class AutoPickService:
         else:
             result = detect_color(
                 frame, self._color,
-                min_fill=SEARCH_BLOB_FILL, max_area_fraction=0.85, min_area=SEARCH_BLOB_MIN_AREA,
+                min_fill=0.42, max_area_fraction=0.85, min_area=SEARCH_BLOB_MIN_AREA,
             )
         self._last = result
         self._last_at = time.monotonic()
