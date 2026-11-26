@@ -1205,10 +1205,15 @@ class AutoPickService:
             # 9 cm camera-to-jaw offset means an "acceptable" area at arm's
             # length still leaves the jaws short.  Near blocks keep 0.82.
             ext_now = max(0, 1980 - self._pulse(2)) + max(0, 1980 - self._pulse(3))
-            need = 0.95 if ext_now > 400 else 0.82
-            if area < need * target_area or area > SIZE_MAX_RATIO * target_area:
+            # TIGHT size window: the jaw point moves with distance, so grasping
+            # anywhere between 0.82x and 1.75x of the reference area put the
+            # jaws on a different spot every time -- that is the intermittent
+            # "offset" the operator sees.  Require the cube to be at a
+            # consistent distance (0.94x-1.20x) before closing.
+            need = 0.94 if ext_now > 400 else 0.88
+            if area < need * target_area or area > 1.20 * target_area:
                 size_ok = False
-            elif need * target_area <= area <= 1.75 * target_area:
+            elif need * target_area <= area <= 1.20 * target_area:
                 size_ok = True
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
