@@ -2,6 +2,9 @@
 import { ref } from 'vue'
 
 const loading = ref(true)
+// Cache-busting version: bump it whenever dual.html changes so browsers cannot
+// keep showing an old copy (that is why a new button "was not there").
+const iframeSrc = '/dual.html?v=3'
 </script>
 
 <template>
@@ -13,7 +16,7 @@ const loading = ref(true)
     </header>
     <iframe
       class="dual-frame"
-      src="/dual.html"
+      :src="iframeSrc"
       title="AXIS 双机操控台"
       @load="loading = false"
     ></iframe>
