@@ -146,10 +146,10 @@ PLACE_FILE = Path(__file__).resolve().parents[1] / "data" / "place_poses.json"
 # Which servo actually spins the jaws (4 or 5) is measured per arm and stored.
 WRIST_AXIS_FILE = Path(__file__).resolve().parents[1] / "data" / "wrist_axis.json"
 DEFAULT_PLACE = {
-    "red":    {"1": 980,  "2": 1260, "3": 1860, "4": 790, "5": 1500},
-    "green":  {"1": 1210, "2": 1260, "3": 1860, "4": 790, "5": 1500},
-    "blue":   {"1": 1620, "2": 1260, "3": 1860, "4": 790, "5": 1500},
-    "yellow": {"1": 1780, "2": 1260, "3": 1860, "4": 790, "5": 1500},
+    "red":    {"1": 980,  "2": 1350, "3": 1860, "4": 790, "5": 1500},
+    "green":  {"1": 1210, "2": 1350, "3": 1860, "4": 790, "5": 1500},
+    "blue":   {"1": 1620, "2": 1350, "3": 1860, "4": 790, "5": 1500},
+    "yellow": {"1": 1780, "2": 1350, "3": 1860, "4": 790, "5": 1500},
 }
 # The base settles slightly to the right of the marked pose.
 MARK_BASE_OFFSET_US = 12
