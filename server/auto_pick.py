@@ -1300,6 +1300,20 @@ class AutoPickService:
         self._sleep(1.4)
         self.controller.set_bus_servo(2, max(1150, s2 - 180), 1200)
         self._sleep(1.2)
+        # Back to the standard observation pose so the next pick starts clean.
+        self._message = "放置完成，回到观察姿态"
+        try:
+            self.controller.set_bus_servos([
+                {"channel": 1, "pulse": 1500},
+                {"channel": 2, "pulse": 1500},
+                {"channel": 3, "pulse": 1980},
+                {"channel": 4, "pulse": 730},
+                {"channel": 5, "pulse": 1500},
+                {"channel": 6, "pulse": 1180},
+            ], 1500)
+            self._sleep(1.8)
+        except Exception:
+            pass
 
     def _jaw_samples(self) -> list:
         try:
