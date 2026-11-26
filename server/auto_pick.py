@@ -902,8 +902,22 @@ class AutoPickService:
             sq = float(det.get("squareness", 1.0))
         except Exception:
             sq = 1.0
-        # While panning: accept a square-ish blob, or any large blob (a close
-        # cube can look elongated at the frame edge).
+        # CONFIRM the hit: a single frame of glint on a chair or a bottle is
+        # enough to stop the pan, which is how the arm started chasing things
+        # that are not cubes.  A real cube is still there 0.2 s later and has a
+        # similar size, and it is reasonably SOLID and square.
+        try:
+            if solidity < 0.52 or sq < 0.45:
+                return False
+            self._sleep(0.2)
+            again = self._detect()
+            if not self._color_ok(again):
+                return False
+            area2 = float(again.get("area", 0))
+            if area2 < 0.6 * area or area2 > 1.7 * area:
+                return False
+        except Exception:
+            pass
         if (det.get("found") and area >= SEARCH_BLOB_AREA
                 and solidity >= SEARCH_BLOB_SOLIDITY and border <= 1
                 ):
