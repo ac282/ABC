@@ -201,7 +201,7 @@ ARMS.forEach(a=>{
     // 比心：用爱心参数曲线插值，笔画连贯；最后夹爪闭合成“比心”
     heart: (()=>{
       const pts=[];
-      const N=44;
+      const N=64;
       for(let i=0;i<=N;i++){
         const t=(i/N)*Math.PI*2;
         const hx=16*Math.pow(Math.sin(t),3);
@@ -209,7 +209,7 @@ ARMS.forEach(a=>{
         pts.push({s:[
           {channel:1,pulse:Math.round(1500+hx*10)},
           {channel:2,pulse:Math.round(1530+hy*8)},
-        ], t:110, d:120});
+        ], t:70, d:75});
       }
       pts.push({s:[{channel:1,pulse:1500},{channel:2,pulse:1650},{channel:4,pulse:870},{channel:6,pulse:1760}],t:400,d:600});
       pts.push({s:[{channel:1,pulse:1500},{channel:2,pulse:1600},{channel:4,pulse:760},{channel:6,pulse:1200}],t:400,d:600});
