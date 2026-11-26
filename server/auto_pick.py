@@ -143,15 +143,8 @@ JAW_POINT_FILE = Path(__file__).resolve().parents[1] / "data" / "jaw_point.json"
 # Fixed drop positions (overridable in data/place_poses.json):
 #   red -> left end, green -> beside red, blue -> right end, yellow -> beside blue
 PLACE_FILE = Path(__file__).resolve().parents[1] / "data" / "place_poses.json"
-DEFAULT_PLACE = {
-    "red":    {"1": 980,  "2": 1260, "3": 1860, "4": 790, "5": 1500},
-    "green":  {"1": 1210, "2": 1260, "3": 1860, "4": 790, "5": 1500},
-    "blue":   {"1": 1620, "2": 1260, "3": 1860, "4": 790, "5": 1500},
-    "yellow": {"1": 1780, "2": 1260, "3": 1860, "4": 790, "5": 1500},
-}
-# Fixed drop positions (teachable via data/place_poses.json).
-#   red   -> left end, green -> beside red, blue -> right end, yellow -> beside blue
-PLACE_FILE = Path(__file__).resolve().parents[1] / "data" / "place_poses.json"
+# Which servo actually spins the jaws (4 or 5) is measured per arm and stored.
+WRIST_AXIS_FILE = Path(__file__).resolve().parents[1] / "data" / "wrist_axis.json"
 DEFAULT_PLACE = {
     "red":    {"1": 980,  "2": 1260, "3": 1860, "4": 790, "5": 1500},
     "green":  {"1": 1210, "2": 1260, "3": 1860, "4": 790, "5": 1500},
@@ -432,6 +425,10 @@ class AutoPickService:
             self._focus_holdoff = 0.0
             self._retry_depth = 0
             self._grasp_roll_override = 0
+            # Without this the "rotate the jaws" step ran only on the FIRST pick
+            # of a session and never again -- exactly why no jaw adjustment was
+            # visible after a later calibration.
+            self._roll_done = False
             self._cancel.clear()
             self._state = "running"
             self._message = f"自动寻找{self._color}物体"
@@ -1147,10 +1144,21 @@ class AutoPickService:
                             _ang -= 90.0
                         if abs(_ang) > GRASP_ROLL_DEADBAND_DEG:
                             _delta = int(round(_ang * 7.4))
-                            _s5 = self._pulse(5)
                             self._message = "按方块的面转动爪子 " + str(round(_ang, 1)) + " 度"
-                            self.controller.set_bus_servo(5, max(700, min(2300, _s5 + _delta)), 600)
-                            self._sleep(0.9)
+                            for _ch in self._roll_channels():
+                                _before = self._pulse(_ch)
+                                self.controller.set_bus_servo(_ch, max(700, min(2300, _before + _delta)), 600)
+                                self._sleep(0.8)
+                                _probe = self._detect()
+                                _after = float(_probe.get("edge_angle", _probe.get("angle", 0.0)) or 0.0) % 90.0
+                                if _after > 45.0:
+                                    _after -= 90.0
+                                if _probe.get("found") and abs(_after) < abs(_ang) - 1.5:
+                                    self._remember_roll_channel(_ch)
+                                    break
+                                # that axis did nothing useful: undo and try the next
+                                self.controller.set_bus_servo(_ch, _before, 500)
+                                self._sleep(0.6)
                             confirmed = 0
                             continue
                     except Exception:
@@ -1312,6 +1320,48 @@ class AutoPickService:
                 {"channel": 6, "pulse": 1180},
             ], 1500)
             self._sleep(1.8)
+        except Exception:
+            pass
+
+    def _roll_channels(self) -> list:
+        """Which servo spins the jaws: try the remembered one first, then the
+        other.  The operator suspects S4 (wrist pitch) on this arm; S5 (wrist
+        roll) is what we used before.  Whichever actually changes the measured
+        box angle wins and is remembered per arm in the data dir."""
+        saved = None
+        try:
+            saved = int(json.loads(WRIST_AXIS_FILE.read_text(encoding="utf-8")).get("channel"))
+        except Exception:
+            saved = None
+        order = [saved] if saved in (4, 5) else []
+        order += [c for c in (5, 4) if c not in order]
+        return order
+
+    def _remember_roll_channel(self, channel: int) -> None:
+        try:
+            WRIST_AXIS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            WRIST_AXIS_FILE.write_text(json.dumps({"channel": int(channel)}), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _roll_channels(self) -> list:
+        """Which servo spins the jaws: try the remembered one first, then the
+        other.  The operator reports S4 (wrist pitch) may be the spinning one;
+        S5 was used before.  Whichever really changes the measured box angle
+        is remembered for that arm in the data dir."""
+        saved = None
+        try:
+            saved = int(json.loads(WRIST_AXIS_FILE.read_text(encoding="utf-8")).get("channel"))
+        except Exception:
+            saved = None
+        order = [saved] if saved in (4, 5) else []
+        order += [c for c in (5, 4) if c not in order]
+        return order
+
+    def _remember_roll_channel(self, channel: int) -> None:
+        try:
+            WRIST_AXIS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            WRIST_AXIS_FILE.write_text(json.dumps({"channel": int(channel)}), encoding="utf-8")
         except Exception:
             pass
 
