@@ -88,7 +88,8 @@ SEARCH_BLOB_FILL = 0.45
 SEARCH_BLOB_SOLIDITY = 0.55
 # Approach safety: never push these joints past their working band, and give up
 # on a target that does not grow while the arm closes in.
-APPROACH_SHOULDER_MIN = 1050
+# Approach must not dive into the table while chasing a block.
+APPROACH_SHOULDER_MIN = 1150
 APPROACH_ELBOW_MIN = 1350
 APPROACH_MAX_EXTENSIONS = 10
 APPROACH_GROWTH_MIN = 1.25
@@ -1635,6 +1636,28 @@ class AutoPickService:
         # The action-group deltas are applied to the current (already extended)
         # arm so a block that is farther away is not pulled back to a fixed
         # reach by the factory values.
+        # FINAL LOOK: the jaws just rotated and re-centred, so take one more
+        # frame and nudge the base/wrist so the descent lands ON the cube that
+        # the camera sees right now.
+        try:
+            _chk = self._detect()
+            if self._color_ok(_chk):
+                _cx, _cy = _chk.get("center", [0.60, 0.55])
+                _dx = _cx - 0.60
+                _dy = _cy - 0.55
+                _moved = []
+                if abs(_dx) > 0.03:
+                    _deg = max(-4.0, min(4.0, -_dx * 45.0))
+                    _moved.append({"channel": 1, "pulse": max(800, min(1800, self._pulse_for(1, _deg)))})
+                if abs(_dy) > 0.03:
+                    _deg = max(-4.0, min(4.0, -_dy * 46.0))
+                    _moved.append({"channel": 4, "pulse": max(500, min(1300, self._pulse_for(4, _deg)))})
+                if _moved:
+                    self._message = "落爪前最后微调"
+                    self.controller.set_bus_servos(_moved, 260)
+                    self._sleep(0.45)
+        except Exception:
+            pass
         centered = [self._pulse(channel) for channel in range(1, 7)]
         grip_ok = False
         # Measured from the operator's photo of a far failure: the fingertips
