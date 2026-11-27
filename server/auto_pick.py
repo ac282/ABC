@@ -1848,7 +1848,19 @@ class AutoPickService:
         # the "centred" pose is slightly short of the cube.  Creep forward a
         # little before the descent.
         try:
-            _fw = 12 if not far_grasp else 16
+            # The creep must DEPEND ON DISTANCE: a near cube (big in frame)
+            # already sits under the jaws, and creeping forward there drives the
+            # fingers past it -- that is the arm-2 near-range overreach.
+            try:
+                _a_now = float((self._last or {}).get("area", 0) or 0)
+            except Exception:
+                _a_now = 0.0
+            if _a_now > 1.05 * 32554.0:
+                _fw = 3
+            elif _a_now > 0.85 * 32554.0:
+                _fw = 8
+            else:
+                _fw = 16 if far_grasp else 12
             self._message = "落爪前前移对准方块中心"
             self.controller.set_bus_servos([
                 {"channel": 2, "pulse": max(1150, min(2150, self._pulse(2) - _fw))},
@@ -1866,7 +1878,15 @@ class AutoPickService:
             if _off["base"]:
                 _mv.append({"channel": 1, "pulse": max(800, min(1800, self._pulse(1) + _off["base"]))})
             if _off["shoulder"]:
-                _mv.append({"channel": 2, "pulse": max(1150, min(2150, self._pulse(2) + _off["shoulder"]))})
+                # Near cubes get a reduced shoulder correction: the per-arm
+                # "a bit deeper" value is only needed at reach.
+                _sh = _off["shoulder"]
+                try:
+                    if float((self._last or {}).get("area", 0) or 0) > 1.05 * 32554.0:
+                        _sh = int(_sh * 0.4)   # near cube: hardly any extra depth
+                except Exception:
+                    pass
+                _mv.append({"channel": 2, "pulse": max(1150, min(2150, self._pulse(2) + _sh))})
             if _off["elbow"]:
                 _mv.append({"channel": 3, "pulse": max(1400, min(2250, self._pulse(3) + _off["elbow"]))})
             if _mv:
