@@ -1319,6 +1319,19 @@ class AutoPickService:
         self._message = "对不准方块"
         return False
 
+    def _grasp_offset(self) -> dict:
+        """Per-arm correction applied right before the descent:
+        {"base": us, "shoulder": us, "elbow": us}.
+        Arm 2 needed "a bit more to the right and a bit deeper" than arm 1,
+        so the numbers live in that arm's data dir instead of in the code."""
+        try:
+            raw = json.loads((DATA_DIR / "grasp_offset.json").read_text(encoding="utf-8"))
+            return {"base": int(raw.get("base", 0)),
+                    "shoulder": int(raw.get("shoulder", 0)),
+                    "elbow": int(raw.get("elbow", 0))}
+        except Exception:
+            return {"base": 0, "shoulder": 0, "elbow": 0}
+
     def _servo_center(self, max_iter: int = 6, tol: float = 0.012) -> bool:
         """Closed-loop centring: drive the cube to the jaw point by MEASURING,
         not by fixed offsets.
@@ -1828,6 +1841,24 @@ class AutoPickService:
                 {"channel": 3, "pulse": max(1400, min(2250, self._pulse(3) + int(_fw * 0.8)))},
             ], 420)
             self._sleep(0.7)
+        except Exception:
+            pass
+        # PER-ARM CORRECTION (data/grasp_offset.json): arm 2 lands a bit left
+        # and a bit short compared with arm 1, so each arm can carry its own
+        # final nudge without forking the algorithm.
+        try:
+            _off = self._grasp_offset()
+            _mv = []
+            if _off["base"]:
+                _mv.append({"channel": 1, "pulse": max(800, min(1800, self._pulse(1) + _off["base"]))})
+            if _off["shoulder"]:
+                _mv.append({"channel": 2, "pulse": max(1150, min(2150, self._pulse(2) + _off["shoulder"]))})
+            if _off["elbow"]:
+                _mv.append({"channel": 3, "pulse": max(1400, min(2250, self._pulse(3) + _off["elbow"]))})
+            if _mv:
+                self._message = "按本机偏移做最后对位"
+                self.controller.set_bus_servos(_mv, 320)
+                self._sleep(0.55)
         except Exception:
             pass
         centered = [self._pulse(channel) for channel in range(1, 7)]
