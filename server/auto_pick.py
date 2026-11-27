@@ -1852,28 +1852,39 @@ class AutoPickService:
                 self._sleep(0.9)
                 grip_ok = self._confirm_grip()
                 if not grip_ok:
-                    if far_grasp:
-                        # Fine calibration for far blocks: the jaws stop a few
-                        # cm short, so creep forward (shoulder -10 us, elbow +8
-                        # to keep the height) and re-close, up to three tries.
-                        try:
-                            for _step in range(3):
-                                self._message = f"远端没夹住，前移微调（第{_step + 1}次）"
-                                self.controller.set_bus_servo(6, 1200, 400)
-                                self._sleep(0.4)
-                                self.controller.set_bus_servos([
-                                    {"channel": 2, "pulse": self._pulse_for(2, -10.0 / 7.4)},
-                                    {"channel": 3, "pulse": self._pulse_for(3, 8.0 / 7.4)},
-                                ], 400)
-                                self._sleep(0.6)
-                                self.controller.set_bus_servo(6, GRIP_CLOSE_PULSE, 700)
-                                self._sleep(0.9)
-                                if self._confirm_grip():
-                                    self._message = "前移微调后夹住了"
-                                    break
-                        except Exception:
-                            pass
-                    else:
+                    # LOCAL MICRO-SEARCH: instead of re-running the whole pick,
+                    # try a few small offsets around the current pose and keep
+                    # the first one that actually holds the cube.  This is what
+                    # turns "often grabs air" into "almost always finds it".
+                    _offsets = [
+                        ("深一点", -14, 0),
+                        ("浅一点", 14, 0),
+                        ("往前", -10, 9),
+                        ("往后", 10, -9),
+                        ("前且深", -18, 8),
+                    ]
+                    try:
+                        for _name, _d2, _d3 in _offsets:
+                            self._message = "没夹住，微调" + _name + "再试"
+                            self.controller.set_bus_servo(6, 1200, 400)
+                            self._sleep(0.35)
+                            _move = []
+                            if _d2:
+                                _move.append({"channel": 2, "pulse": max(1100, min(2150, self._pulse(2) + _d2))})
+                            if _d3:
+                                _move.append({"channel": 3, "pulse": max(1400, min(2250, self._pulse(3) + _d3))})
+                            if _move:
+                                self.controller.set_bus_servos(_move, 380)
+                                self._sleep(0.55)
+                            self.controller.set_bus_servo(6, GRIP_CLOSE_PULSE, 700)
+                            self._sleep(0.9)
+                            if self._confirm_grip():
+                                grip_ok = True
+                                self._message = "微调" + _name + "后夹住了"
+                                break
+                    except Exception:
+                        pass
+                    if not grip_ok:
                         self._message = "夹爪没夹住，准备复查后重抓"
         # Go back and look at the spot we just grabbed from.  "ok" means the
         # block left the table, "still" means it never moved (jaws closed on
