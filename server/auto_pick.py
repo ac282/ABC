@@ -1182,8 +1182,10 @@ class AutoPickService:
                                 _ang -= 90.0
                             if abs(_ang) <= GRASP_ROLL_DEADBAND_DEG:
                                 break
-                            _cur = self._pulse(_ch)
-                            _target = _cur + int(round(_ang * 7.4))
+                            # Always compute from the NEUTRAL wrist so repeated
+                            # attempts do not stack rotations on top of each
+                            # other.
+                            _target = 1500 + int(round(_ang * 7.4))
                             if _target < 700 or _target > 2300:
                                 self._message = "腕部到限位，用大臂/底座配合找角度"
                                 break
@@ -1639,6 +1641,10 @@ class AutoPickService:
     def _freeze_and_grab(self, home: bool = True) -> None:
         if not (getattr(self.controller, "mode", "") == "hardware" and getattr(self.controller, "link_open", False)):
             raise AutoPickError("机械臂未连接实机")
+        # Every attempt must re-evaluate the jaw angle for the cube seen NOW;
+        # otherwise a failed attempt left the wrist where it was and the next
+        # grasp used the same (wrong) angle.
+        self._roll_done = False
         # Every pick starts from the SAME home pose.  Starting from wherever the
         # last attempt left the arm made the first frames unpredictable (and the
         # learned aim point meaningless).
