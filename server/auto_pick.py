@@ -1346,6 +1346,20 @@ class AutoPickService:
         except Exception:
             return {"base": 0, "shoulder": 0, "elbow": 0}
 
+    def _learn_offset(self, d1: int, d2: int, d3: int) -> None:
+        """Fold a successful micro-adjustment into the stored per-arm offset."""
+        cur = self._grasp_offset()
+        cur["base"] = max(-40, min(40, cur["base"] + int(d1)))
+        cur["shoulder"] = max(-40, min(40, cur["shoulder"] + int(d2)))
+        cur["elbow"] = max(-30, min(30, cur["elbow"] + int(d3)))
+        try:
+            (DATA_DIR / "grasp_offset.json").write_text(json.dumps(cur), encoding="utf-8")
+            self._message = (self._message + "（已记住偏移 "
+                             + str(cur["base"]) + "/" + str(cur["shoulder"])
+                             + "/" + str(cur["elbow"]) + "）")
+        except Exception:
+            pass
+
     def _servo_center(self, max_iter: int = 6, tol: float = 0.012) -> bool:
         """Closed-loop centring: drive the cube to the jaw point by MEASURING,
         not by fixed offsets.
@@ -2080,6 +2094,13 @@ class AutoPickService:
                             if self._confirm_grip():
                                 grip_ok = True
                                 self._message = "微调" + _name + "后夹住了"
+                                # LEARN the correction: fold the winning offset
+                                # into this arm's grasp_offset.json so the FIRST
+                                # attempt next time already starts there.
+                                try:
+                                    self._learn_offset(_d1, _d2, _d3)
+                                except Exception:
+                                    pass
                                 break
                     except Exception:
                         pass
