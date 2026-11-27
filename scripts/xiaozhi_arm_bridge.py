@@ -200,6 +200,20 @@ def _heart_steps():
     return steps
 
 
+async def _post_all(path: str, payload: dict) -> None:
+    """Send the same command to BOTH arms at once (the operator wants both
+    arms to perform an action together by default)."""
+    async def one(which: int):
+        try:
+            if which == 1:
+                await client.post(path, json=payload)
+            else:
+                await arm2_request("POST", path, payload)
+        except Exception:
+            pass
+    await asyncio.gather(one(1), one(2))
+
+
 def _apply_arm_arg(arm) -> None:
     """Optional per-call arm selector: "2" routes this call to arm 2."""
     if arm is None:
@@ -481,12 +495,18 @@ def build_server() -> WebSocketTunnelMCP:
         },
     )
     async def arm_play(action: str = "nod", arm: str | None = None):
+        # No arm given -> BOTH arms perform it together.
+        both = arm is None
         _apply_arm_arg(arm)
         def S(*items):
             return [{"channel": ch, "pulse": int(p)} for ch, p in items]
 
         async def step(servos, ms, wait):
-            await arm_post("/api/servos", {"servos": servos, "timeMs": int(ms)})
+            payload = {"servos": servos, "timeMs": int(ms)}
+            if both:
+                await _post_all("/api/servos", payload)
+            else:
+                await arm_post("/api/servos", payload)
             await asyncio.sleep(wait / 1000.0)
 
         plan = {
@@ -631,13 +651,18 @@ def build_server() -> WebSocketTunnelMCP:
         },
     )
     async def arm_home(arm: str | None = None):
+        both = arm is None
         _apply_arm_arg(arm)
         try:
             state = await arm_get("/api/state")
             if not (state.get("safety") or {}).get("physicalOutput"):
                 return "物理输出未开启，请先说：准备机械臂"
             servos = [{"channel": index, "pulse": 1500} for index in range(1, 7)]
-            await arm_post("/api/servos", {"servos": servos, "timeMs": 800})
+            _payload = {"servos": servos, "timeMs": 800}
+            if both:
+                await _post_all("/api/servos", _payload)
+            else:
+                await arm_post("/api/servos", _payload)
             return "六路已回中位：" + summary(await arm_get("/api/state"))
         except Exception as exc:
             return f"回中失败：{exc}"
@@ -659,6 +684,7 @@ def build_server() -> WebSocketTunnelMCP:
         },
     )
     async def arm_move_joint(joint: str, delta_deg: float, arm: str | None = None):
+        both = arm is None
         _apply_arm_arg(arm)
         try:
             channel = JOINT_MAP.get(str(joint).strip().lower())
@@ -678,10 +704,11 @@ def build_server() -> WebSocketTunnelMCP:
             target = max(500, min(2500, requested_target))
             actual_delta = (target - current) * DEG_PER_US
             duration = max(800, min(5000, int(abs(actual_delta) * 45)))
-            await arm_post(
-                "/api/servo",
-                {"channel": channel, "pulse": target, "timeMs": duration},
-            )
+            _body = {"channel": channel, "pulse": target, "timeMs": duration}
+            if both:
+                await _post_all("/api/servo", _body)
+            else:
+                await arm_post("/api/servo", _body)
             limit_note = "（已到硬件行程极限）" if target != requested_target else ""
             count = connected_arm_count(state)
             return (
@@ -704,6 +731,7 @@ def build_server() -> WebSocketTunnelMCP:
         },
     )
     async def arm_gripper(action: str, value: float = 50.0, arm: str | None = None):
+        both = arm is None
         _apply_arm_arg(arm)
         try:
             body = {"action": str(action).strip().lower()}
