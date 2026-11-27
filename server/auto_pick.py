@@ -1855,10 +1855,10 @@ class AutoPickService:
                 _a_now = float((self._last or {}).get("area", 0) or 0)
             except Exception:
                 _a_now = 0.0
-            if _a_now > 1.05 * 32554.0:
-                _fw = 3
+            if _a_now > 1.00 * 32554.0:
+                _fw = 0
             elif _a_now > 0.85 * 32554.0:
-                _fw = 8
+                _fw = 6
             else:
                 _fw = 16 if far_grasp else 12
             self._message = "落爪前前移对准方块中心"
@@ -1961,7 +1961,14 @@ class AutoPickService:
             if index in (2, 3):
                 # A little more depth at the moment of closing, plus the extra
                 # descent so the jaws go around the cube instead of its corner.
-                pose[2] = max(grasp_shoulder_floor, pose[2] - 12 - far_extra - getattr(self, "_grasp_depth_offset", 0))
+                # Near cubes need almost no extra depth; -12 there pushed the
+                # fingers past the block (arm 2 near-range overreach).
+                try:
+                    _near = float((self._last or {}).get("area", 0) or 0) > 1.00 * 32554.0
+                except Exception:
+                    _near = False
+                _dip = 4 if _near else 12
+                pose[2] = max(grasp_shoulder_floor, pose[2] - _dip - far_extra - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
                 if roll_offset:
                     pose[5] = max(700, min(2300, pose[5] + roll_offset))
