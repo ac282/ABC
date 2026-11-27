@@ -1713,22 +1713,39 @@ class AutoPickService:
         # (completeness gate removed: it stopped the arm from searching)
         # FINAL LOOK: nudge so the descent lands on the cube seen right now.
         try:
-            _chk = self._detect()
-            if self._color_ok(_chk):
+            # Two quick corrections: aim at the DISTANCE-SCALED jaw point (not
+            # the fixed 0.60/0.55) and iterate so the jaws really sit over the
+            # cube centre before the descent.
+            for _corr in range(2):
+                _chk = self._detect()
+                if not self._color_ok(_chk):
+                    break
+                _a = float(_chk.get("area", 0))
                 _cx, _cy = _chk.get("center", [0.60, 0.55])
-                _dx = _cx - 0.60
-                _dy = _cy - 0.55
+                _tx, _ty = self._jaw_point(_a, self._pulse(1))
+                try:
+                    _sc = max(0.72, min(1.15, (max(500.0, _a) / 32554.0) ** 0.5))
+                    _tx = 0.5 + (_tx - 0.5) * _sc
+                    _ty = 0.5 + (_ty - 0.5) * _sc
+                except Exception:
+                    pass
+                _dx = _cx - _tx
+                _dy = _cy - _ty
                 _moved = []
-                if abs(_dx) > 0.03:
-                    _deg = max(-4.0, min(4.0, -_dx * 45.0))
+                if abs(_dx) > 0.02:
+                    # Base step scales with the measured offset AND distance:
+                    # far blocks need a bigger rotation for the same pixel error.
+                    _gain = 38.0 * max(0.8, min(1.6, 18.0 / max(6.0, getattr(self, "_dist_cm", 18.0))))
+                    _deg = max(-5.0, min(5.0, -_dx * _gain))
                     _moved.append({"channel": 1, "pulse": max(800, min(1800, self._pulse_for(1, _deg)))})
-                if abs(_dy) > 0.03:
-                    _deg = max(-4.0, min(4.0, -_dy * 46.0))
+                if abs(_dy) > 0.02:
+                    _deg = max(-5.0, min(5.0, -_dy * 40.0))
                     _moved.append({"channel": 4, "pulse": max(500, min(1300, self._pulse_for(4, _deg)))})
-                if _moved:
-                    self._message = "落爪前最后微调"
-                    self.controller.set_bus_servos(_moved, 260)
-                    self._sleep(0.45)
+                if not _moved:
+                    break
+                self._message = "落爪前最后微调（第" + str(_corr + 1) + "次）"
+                self.controller.set_bus_servos(_moved, 260)
+                self._sleep(0.5)
         except Exception:
             pass
         centered = [self._pulse(channel) for channel in range(1, 7)]
