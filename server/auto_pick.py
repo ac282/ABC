@@ -2014,6 +2014,19 @@ class AutoPickService:
         if lift_pose is None:
             lift_pose = dict(pose)
         result = self._grasp_verify(centered, before_area)
+        if result == "ok":
+            # SELF-CALIBRATION: a grasp that actually lifted the cube proves that
+            # THIS image position of the cube is the true jaw point.  Record it
+            # so the target slowly becomes the physically correct one -- no
+            # hand tuning, and it adapts per arm and per workspace area.
+            try:
+                _d = self._last or {}
+                _c = _d.get("center")
+                if _c:
+                    self._remember_jaw_point(float(_d.get("area", before_area) or before_area),
+                                             float(_c[0]), float(_c[1]))
+            except Exception:
+                pass
         if result != "ok":
             # Whatever went wrong, do NOT poke blindly at the old spot: go back
             # through the full visual alignment (base + wrist + distance) and
