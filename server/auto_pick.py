@@ -119,7 +119,12 @@ GRASP_FORWARD_BALANCE_US = 90
 GRASP_LIMITS = {2: (1150, 2150), 3: (1400, 2250), 4: (500, 1250)}
 # A block larger than the window is simply close; only a frame-filling block is
 # worth pulling back from.
-SIZE_MAX_RATIO = 1.9
+# Stop the approach at 1.35x the calibration area.  Arm 2 was creeping in until
+# the cube filled half the frame (area 58000 vs 32554); at that range the
+# parallax between camera and jaws is huge and the grasp lands off-centre, while
+# arm 1 stopped farther out and was accurate.  A tighter window makes both arms
+# grasp from the same distance.
+SIZE_MAX_RATIO = 1.35
 # 8 cm was ~14 degrees on the shoulder/elbow at this arm radius;
 # scale linearly for 9 cm.  The wrist gets the smaller correction.
 CAMERA_OFFSET_DEG = 18.0
@@ -1163,7 +1168,7 @@ class AutoPickService:
             need = 0.95 if ext_now > 400 else 0.82
             if area < need * target_area or area > SIZE_MAX_RATIO * target_area:
                 size_ok = False
-            elif need * target_area <= area <= 1.75 * target_area:
+            elif need * target_area <= area <= SIZE_MAX_RATIO * target_area:
                 size_ok = True
             x_ok = x_ok or x_stuck >= 2
             y_ok = y_ok or y_stuck >= 2
