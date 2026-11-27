@@ -32,17 +32,49 @@ class FrameReader:
         self.last_change_at = time.time()
         self.thread = threading.Thread(target=self._run, name="openmv-reader", daemon=True)
 
+    def _candidate_ports(self):
+        """The OpenMV's COM number changes whenever Windows re-enumerates it
+        (COM19 -> COM21 -> ...).  Prefer the configured port, then any other
+        port that looks like an OpenMV CDC device."""
+        import serial.tools.list_ports as list_ports
+        found = [self.port]
+        try:
+            for info in list_ports.comports():
+                name = info.device
+                desc = (info.description or "") + " " + (info.manufacturer or "")
+                hwid = info.hwid or ""
+                if name in found:
+                    continue
+                if ("OpenMV" in desc or "1209" in hwid.upper()
+                        or "USB 串行设备" in desc or "USB Serial Device" in desc):
+                    found.append(name)
+        except Exception:
+            pass
+        return found
+
+    def _open_any(self, deadline_seconds: float):
+        deadline = time.time() + deadline_seconds
+        while time.time() < deadline and not self.stopped:
+            for name in self._candidate_ports():
+                try:
+                    ser = serial.Serial(name, self.baudrate, timeout=1.0, write_timeout=1.0)
+                    print(f"[OPENMV] opened {name}", flush=True)
+                    self.port = name
+                    return ser
+                except Exception:
+                    continue
+            time.sleep(0.5)
+        return None
+
     def start(self):
-        deadline = time.time() + 30.0
         self.serial = None
-        while self.serial is None and time.time() < deadline:
-            try:
-                self.serial = serial.Serial(self.port, self.baudrate, timeout=1.0, write_timeout=1.0)
-            except Exception as exc:
-                print(f"[OPENMV] waiting for {self.port}: {exc}", flush=True)
-                time.sleep(0.5)
+        while self.serial is None and not self.stopped:
+            self.serial = self._open_any(5.0)
+            if self.serial is None:
+                print("[OPENMV] no OpenMV port yet, still waiting", flush=True)
+                time.sleep(1.0)
         if self.serial is None:
-            raise RuntimeError(f"OpenMV port {self.port} did not appear")
+            raise RuntimeError("stopped before the OpenMV appeared")
         time.sleep(0.2)
         self.serial.reset_input_buffer()
         self.last_frame_at = time.time()
