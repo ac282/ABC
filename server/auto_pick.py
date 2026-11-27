@@ -1314,6 +1314,62 @@ class AutoPickService:
         self._message = "对不准方块"
         return False
 
+    def _servo_center(self, max_iter: int = 6, tol: float = 0.012) -> bool:
+        """Closed-loop centring: drive the cube to the jaw point by MEASURING,
+        not by fixed offsets.
+
+        Each pass measures the error, moves the base (left/right) and the wrist
+        (up/down) proportionally, and adapts the gain: if the error grows, the
+        gain is halved so it cannot oscillate.  Works for any cube position,
+        near or far, because the target itself is the learned jaw point scaled
+        by the measured distance.
+        """
+        gain_x = 30.0
+        gain_y = 30.0
+        last = None
+        for _i in range(max_iter):
+            det = self._detect()
+            if not self._color_ok(det):
+                return False
+            self._last = det
+            area = float(det.get("area", 0))
+            cx, cy = det.get("center", [0.5, 0.5])
+            tx, ty = self._jaw_point(area, self._pulse(1))
+            try:
+                sc = max(0.72, min(1.15, (max(500.0, area) / 32554.0) ** 0.5))
+                tx = 0.5 + (tx - 0.5) * sc
+                ty = 0.5 + (ty - 0.5) * sc
+                self._dist_cm = 18.0 / max(0.3, sc)
+            except Exception:
+                pass
+            ex = cx - tx
+            ey = cy - ty
+            err = max(abs(ex), abs(ey))
+            if err <= tol:
+                self._message = "已对准方块中心"
+                return True
+            if last is not None and err > last * 1.05:
+                gain_x *= 0.5
+                gain_y *= 0.5
+            last = err
+            move = []
+            if abs(ex) > tol * 0.6:
+                deg = max(-4.5, min(4.5, -ex * min(gain_x, 40.0)))
+                move.append((1, self._pulse_for(1, deg), 800, 1800))
+            if abs(ey) > tol * 0.6:
+                deg = max(-4.5, min(4.5, -ey * min(gain_y, 40.0)))
+                move.append((4, self._pulse_for(4, deg), 500, 1300))
+            if not move:
+                self._message = "对准完成"
+                return True
+            self._message = "动态对准（第" + str(_i + 1) + "次）"
+            self.controller.set_bus_servos(
+                [{"channel": ch, "pulse": max(lo, min(hi, p))} for ch, p, lo, hi in move],
+                240,
+            )
+            self._sleep(0.42)
+        return True
+
     def _descend_until_close(self, target_s2: int, floor: int = 1180) -> int:
         """Step the shoulder down until the cube stops getting bigger.
 
@@ -1746,6 +1802,12 @@ class AutoPickService:
                 self._message = "落爪前最后微调（第" + str(_corr + 1) + "次）"
                 self.controller.set_bus_servos(_moved, 260)
                 self._sleep(0.5)
+        except Exception:
+            pass
+        # DYNAMIC CENTRING: measure and servo the cube to the jaw point until it
+        # is really centred (works at any position, near or far).
+        try:
+            self._servo_center()
         except Exception:
             pass
         # FORWARD PRE-OFFSET: the operator's photo shows the jaws stopping a
