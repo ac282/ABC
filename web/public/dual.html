@@ -35,12 +35,12 @@
 <body>
 <header>
   <h1>AXIS 双机操控台</h1>
-  <span class="tag">左：1 号臂 COM16 · 相机 8101 ／ 右：2 号臂 COM15 · 相机 8102</span>
+  <span class="tag">左：1 号臂 COM14 · 相机 8101 ／ 右：2 号臂 COM15 · 相机 8102</span>
 </header>
 <main id="root"></main>
 <script>
 const ARMS = [
-  {id:1, api:'http://127.0.0.1:8765', cam:'http://127.0.0.1:8101/snapshot', port:'COM16', camPort:8101, comPort:'COM19'},
+  {id:1, api:'http://127.0.0.1:8765', cam:'http://127.0.0.1:8101/snapshot', port:'COM14', camPort:8101, comPort:'COM19'},
   {id:2, api:'http://127.0.0.1:8766', cam:'http://127.0.0.1:8102/snapshot', port:'COM15', camPort:8102, comPort:'COM20'},
 ];
 const COLORS = [['auto','自动'],['red','红'],['green','绿'],['blue','蓝'],['yellow','黄']];
