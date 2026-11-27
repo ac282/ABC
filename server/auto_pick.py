@@ -1748,6 +1748,21 @@ class AutoPickService:
                 self._sleep(0.5)
         except Exception:
             pass
+        # FORWARD PRE-OFFSET: the operator's photo shows the jaws stopping a
+        # couple of centimetres BEHIND the cube (they come down on its back
+        # face and shove it).  The eye-in-hand camera sits behind the jaws, so
+        # the "centred" pose is slightly short of the cube.  Creep forward a
+        # little before the descent.
+        try:
+            _fw = 12 if not far_grasp else 16
+            self._message = "落爪前前移对准方块中心"
+            self.controller.set_bus_servos([
+                {"channel": 2, "pulse": max(1150, min(2150, self._pulse(2) - _fw))},
+                {"channel": 3, "pulse": max(1400, min(2250, self._pulse(3) + int(_fw * 0.8)))},
+            ], 420)
+            self._sleep(0.7)
+        except Exception:
+            pass
         centered = [self._pulse(channel) for channel in range(1, 7)]
         grip_ok = False
         # Measured from the operator's photo of a far failure: the fingertips
