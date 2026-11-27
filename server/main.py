@@ -473,6 +473,14 @@ def auto_status():
 
 @app.post("/api/auto/start")
 def auto_start(body: AutoPickBody):
+    # Make 开始抓取 self-sufficient: if the servo output is off (the usual
+    # cause of "自动抓取异常：物理输出未使能"), turn it on first instead of
+    # failing the whole run.
+    try:
+        if not getattr(controller, "drive_enabled", False):
+            controller.enable_servo()
+    except Exception:
+        pass
     return auto_pick.start(body.color)
 
 
