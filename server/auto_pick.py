@@ -2113,6 +2113,15 @@ class AutoPickService:
             lift_pose = dict(pose)
         result = self._grasp_verify(centered, before_area)
         if result == "ok":
+            # The retry path (deeper + rolled) is what finally works on arm 2,
+            # so persist that winning depth/angle instead of re-learning it on
+            # every pick.
+            try:
+                _d = int(getattr(self, "_grasp_depth_offset", 0) or 0)
+                if _d:
+                    self._learn_offset(0, -min(40, _d), 0)
+            except Exception:
+                pass
             # SELF-CALIBRATION: a grasp that actually lifted the cube proves that
             # THIS image position of the cube is the true jaw point.  Record it
             # so the target slowly becomes the physically correct one -- no
