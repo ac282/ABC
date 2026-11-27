@@ -1909,12 +1909,16 @@ class AutoPickService:
                     # try a few small offsets around the current pose and keep
                     # the first one that actually holds the cube.  This is what
                     # turns "often grabs air" into "almost always finds it".
+                    # The dominant error is "jaws stop behind the cube", so try
+                    # progressively LARGER forward steps first -- a 1 cm creep
+                    # was not enough to reach the block at all.
                     _offsets = [
+                        ("往前一小步", -18, 15),
+                        ("往前一大步", -30, 25),
+                        ("往前再远点", -42, 34),
+                        ("往后一点", 16, -13),
                         ("深一点", -14, 0),
                         ("浅一点", 14, 0),
-                        ("往前", -10, 9),
-                        ("往后", 10, -9),
-                        ("前且深", -18, 8),
                     ]
                     try:
                         for _name, _d2, _d3 in _offsets:
