@@ -1182,28 +1182,42 @@ class AutoPickService:
                     self._roll_done = True
                     try:
                         _ch = self._roll_channels()[0]
-                        for _iter in range(3):
-                            _ang = float(self._last.get("edge_angle", self._last.get("angle", 0.0)) or 0.0) % 90.0
-                            if _ang > 45.0:
-                                _ang -= 90.0
+                        def _measure_angle(tries: int = 3):
+                            """Median of a few frames: one noisy polygon angle
+                            used to send the wrist hunting."""
+                            vals = []
+                            for _t in range(tries):
+                                d = self._detect() if _t else self._last
+                                if d and d.get("found"):
+                                    a = float(d.get("edge_angle", d.get("angle", 0.0)) or 0.0) % 90.0
+                                    vals.append(a - 90.0 if a > 45.0 else a)
+                                if _t + 1 < tries:
+                                    self._sleep(0.18)
+                            if not vals:
+                                return None
+                            vals.sort()
+                            return vals[len(vals) // 2]
+
+                        for _iter in range(2):
+                            _ang = _measure_angle()
+                            if _ang is None:
+                                break
                             if abs(_ang) <= GRASP_ROLL_DEADBAND_DEG:
                                 break
-                            # Always compute from the NEUTRAL wrist so repeated
-                            # attempts do not stack rotations on top of each
-                            # other.
+                            # Compute from the NEUTRAL wrist (no stacking) and
+                            # aim the jaw opening at the cube'''s face.
                             _target = 1500 + int(round(_ang * 7.4))
                             if _target < 700 or _target > 2300:
                                 self._message = "腕部到限位，用大臂/底座配合找角度"
                                 break
                             self._message = "按方块的面转动爪子 " + str(round(_ang, 1)) + " 度"
-                            self.controller.set_bus_servo(_ch, _target, 600)
-                            self._sleep(0.9)
-                            # The box angle is the CUBE'''s orientation, so the
-                            # measured angle stays the same; the loop only
-                            # re-checks that the wrist really reached the
-                            # commanded value (it can be short at its limits).
-                            if abs(self._pulse(_ch) - _target) <= 12:
-                                break
+                            self.controller.set_bus_servo(_ch, _target, 620)
+                            self._sleep(0.85)
+                            if abs(self._pulse(_ch) - _target) > 12:
+                                continue
+                            # second pass only to confirm the servo settled;
+                            # the cube angle itself does not change.
+                            break
                         confirmed = 0
                         continue
                     except Exception:
