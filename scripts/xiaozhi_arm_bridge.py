@@ -484,6 +484,36 @@ def build_server() -> WebSocketTunnelMCP:
 
 
     @server.tool(
+        "arm_flip_pick",
+        "找方块 → 抓住 → 把方块翻转一下 → 放到固定位置。用户说“抓红色方块翻转一下再放/翻个面再放/把方块翻过来”时调用。默认抓红色。",
+        {
+            "type": "object",
+            "properties": {
+                "color": {"type": "string", "description": "red/green/blue/yellow 或 红/绿/蓝/黄，默认 red"},
+                "arm": {"type": "string", "description": "1 或 2（可选）"},
+            },
+        },
+    )
+    async def arm_flip_pick(color: str = "red", arm: str | None = None):
+        both = arm is None
+        _apply_arm_arg(arm)
+        names = {"red": "红色", "green": "绿色", "blue": "蓝色", "yellow": "黄色",
+                 "红": "红色", "绿": "绿色", "蓝": "蓝色", "黄": "黄色"}
+        key = str(color or "red").strip().lower()
+        key = {"红": "red", "绿": "green", "蓝": "blue", "黄": "yellow"}.get(key, key)
+        body = {"color": key, "flip": True}
+        try:
+            if both:
+                await _post_all("/api/auto/start", body)
+            else:
+                await arm_post("/api/auto/start", body)
+            where = "两台" if both else ("2号机" if ACTIVE_ARM["id"] == 2 else "1号机")
+            return (f"{where}开始找{names.get(key, key)}方块，抓到后会翻转一下再放到固定位置。")
+        except Exception as exc:
+            return f"启动失败：{exc}"
+
+
+    @server.tool(
         "arm_play",
         "机械臂互动动作。action 可用英文键或中文名：nod/点头、shake/摇头、circle/画圈、dance/跳舞、grip/张合夹爪、stretch/伸懒腰、salute/敬礼、clap/鼓掌、heart/比心、triangle/画三角、square/画方块、yawn/打哈欠、twist/扭腰、swing/摆臂、tap/敲桌面、raise/举手、wave2/挥手、point/指一下、flick/弹腕。用户说“比个心/敬礼/鼓个掌/画三角/画方块/打哈欠/扭腰/摆臂/敲桌子/举手/挥挥手/指一下/弹腕”等都要调用本工具。",
         {

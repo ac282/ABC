@@ -417,7 +417,7 @@ class AutoPickService:
             self._message = "已按标记位置抓取"
         return self.status()
 
-    def start(self, color: str = "red") -> dict:
+    def start(self, color: str = "red", flip: bool = False) -> dict:
         with self._lock:
             # A previous run may still be alive (e.g. stuck searching).  The
             # operator pressing 开始抓取 must ALWAYS restart, otherwise the
@@ -436,6 +436,7 @@ class AutoPickService:
             self._camera_misses = 0
             self._focus_holdoff = 0.0
             self._retry_depth = 0
+            self._flip = bool(flip)
             self._grasp_roll_override = 0
             # Without this the "rotate the jaws" step ran only on the FIRST pick
             # of a session and never again -- exactly why no jaw adjustment was
@@ -1814,6 +1815,20 @@ class AutoPickService:
                 # Lift in stages: one fast 800 us swing throws the block out.
                 lift_pose = dict(pose)
                 self._lift_in_stages(pose)
+                if getattr(self, "_flip", False):
+                    # FLIP: swing the wrist all the way across (about 210 deg)
+                    # and come back, so the cube turns over in the jaws.
+                    self._message = "把方块翻转过来"
+                    try:
+                        _s5 = self._pulse(5)
+                        self.controller.set_bus_servo(5, max(700, min(2300, _s5 - 940)), 900)
+                        self._sleep(1.2)
+                        self.controller.set_bus_servo(5, max(700, min(2300, _s5 + 470)), 1100)
+                        self._sleep(1.3)
+                        self.controller.set_bus_servo(5, _s5, 900)
+                        self._sleep(1.2)
+                    except Exception:
+                        pass
                 continue
             self._set_ref_pose(pose, 1000)
             if index == 2:

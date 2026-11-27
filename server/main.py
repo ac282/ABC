@@ -125,6 +125,8 @@ class ConsoleBody(BaseModel):
 
 class AutoPickBody(BaseModel):
     color: str = Field(default="red")
+    # flip: grasp the block, turn it over once, then place it.
+    flip: bool = Field(default=False)
 
 
 class MarkNudgeBody(BaseModel):
@@ -481,7 +483,7 @@ def auto_start(body: AutoPickBody):
             controller.enable_servo()
     except Exception:
         pass
-    return auto_pick.start(body.color)
+    return auto_pick.start(body.color, flip=body.flip)
 
 
 @app.post("/api/auto/stop")
