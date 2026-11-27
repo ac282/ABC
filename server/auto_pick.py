@@ -1043,7 +1043,9 @@ class AutoPickService:
             return False
         if float(detection.get("solidity", 1.0)) < SEARCH_BLOB_SOLIDITY:
             return False
-        if int(detection.get("border", 0)) > 1:
+        # A cube sitting at the edge of the frame is still a cube; refusing it
+        # made the arm sweep past a block the operator could clearly see.
+        if int(detection.get("border", 0)) > 2:
             return False
         bbox = detection.get("bbox") or [0, 0, 0, 0]
         width = bbox[2] - bbox[0]
@@ -1052,7 +1054,7 @@ class AutoPickService:
             return False
         # A real cube face is close to square; a thin sliver is not graspable.
         squareness = detection.get("squareness")
-        if squareness is not None and float(squareness) < 0.72:
+        if squareness is not None and float(squareness) < 0.55:
             return False
         return True
 
@@ -1775,7 +1777,7 @@ class AutoPickService:
             self._message = "缓慢转动底座搜索方块"
             self._enter_observation_band()
             if not self._ref_search_sweep():
-                raise AutoPickError("已停止")
+                raise AutoPickError("搜索一圈仍未找到方块（画面里可能没有该颜色）")
             self._last = self._detect()
         else:
             self._last = initial
