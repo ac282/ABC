@@ -1913,19 +1913,22 @@ class AutoPickService:
                     # progressively LARGER forward steps first -- a 1 cm creep
                     # was not enough to reach the block at all.
                     _offsets = [
-                        ("往前一小步", -18, 15),
-                        ("往前一大步", -30, 25),
-                        ("往前再远点", -42, 34),
-                        ("往后一点", 16, -13),
-                        ("深一点", -14, 0),
-                        ("浅一点", 14, 0),
+                        ("左一点", 0, 0, -10),
+                        ("右一点", 0, 0, 10),
+                        ("往前一小步", -18, 15, 0),
+                        ("往前一大步", -30, 25, 0),
+                        ("往后一点", 16, -13, 0),
+                        ("深一点", -14, 0, 0),
+                        ("浅一点", 14, 0, 0),
                     ]
                     try:
-                        for _name, _d2, _d3 in _offsets:
+                        for _name, _d2, _d3, _d1 in _offsets:
                             self._message = "没夹住，微调" + _name + "再试"
                             self.controller.set_bus_servo(6, 1200, 400)
                             self._sleep(0.35)
                             _move = []
+                            if _d1:
+                                _move.append({"channel": 1, "pulse": max(800, min(1800, self._pulse(1) + _d1))})
                             if _d2:
                                 _move.append({"channel": 2, "pulse": max(1100, min(2150, self._pulse(2) + _d2))})
                             if _d3:
