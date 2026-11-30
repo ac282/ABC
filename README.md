@@ -132,6 +132,39 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+## 换一台电脑部署
+
+代码是通用的，硬件是这台机器的。按下面三步就能在另一台 Windows 电脑上跑起来；没有机械臂时自动进入仿真，界面和数字孪生照常可用。
+
+**1. 取代码 + 装依赖**（需要 Python 3.11+、Node 20+、Git）
+
+```powershell
+git clone https://github.com/ac282/ABC.git
+cd ABC
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+cd web
+npm install
+npm run build
+cd ..
+```
+
+**2. 启动**：双击 `启动系统.bat`（或 `.start.ps1`），浏览器打开 <http://127.0.0.1:8765>。
+
+**3. 接自己硬件时改这几处**
+
+| 项目 | 位置 | 说明 |
+|---|---|---|
+| 机械臂串口 | 面板「连接」里选 COM 口 | CH340K（USB PID 7522）是机械臂；`scripts/connect_arms.py` 会按 PID 自动挑，小智语音盒子（PID 7523）会被排除 |
+| 相机序列号 | 环境变量 `AXIS_CAM1_SERIAL` / `AXIS_CAM2_SERIAL` | 代码里的默认值是本机两台相机的序列号，换机器要换成自己的（设备管理器 → 端口 → 属性 → 详细信息） |
+| 语音（小智） | 复制 `.xiaozhi_mcp_url.example` 为 `.xiaozhi_mcp_url`，填入自己的接入点 | 不做这一步语音桥不会启动，其余功能不受影响 |
+| 抓取标定 | `data/*.json` | 夹爪点、抓取偏移是**这台机器**标出来的；换机器或换桌子后跑 `scripts\train_pick.py 6` 重新练一轮 |
+
+开机自启（可选）：把 `scripts\autostart.ps1` 的快捷方式放进
+`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`，登录后自动拉起服务、相机桥、语音桥。
+
+> 仓库里不含 `.venv`、`web/node_modules`、`web/dist`、`logs/`、`tools/`（zadig/dfu-util 二进制）和 `.xiaozhi_mcp_url`（含 token），这些都要在目标机器上生成或自行准备。
+
 ## 功能
 
 - **数字孪生**：Three.js 六轴层级模型、碳纤维/拉丝钛/珠光外壳、腕部相机模块、夹爪胶垫与底座铭牌、关节螺栓细节、关节标注、末端 TCP 轨迹、目标十字标记、相机视图切换。

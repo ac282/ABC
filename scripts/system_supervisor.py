@@ -29,7 +29,12 @@ PY = sys.executable
 LOG = ROOT / "logs" / "system_supervisor.log"
 
 INTERVAL = 8.0
-CAM_STREAMS = [(8101, "3180345E3532"), (8102, "315E34473532")]
+# Camera USB serial numbers are per machine: override them in the environment
+# when this runs on another robot.  8101 = left arm camera, 8102 = right.
+CAM_STREAMS = [
+    (8101, os.environ.get("AXIS_CAM1_SERIAL", "3180345E3532")),
+    (8102, os.environ.get("AXIS_CAM2_SERIAL", "315E34473532")),
+]
 CAM_FAILS_TO_RESTART = 2
 ARM_SERVICES = [
     (8765, {}),

@@ -4,6 +4,7 @@ Every INTERVAL seconds it fetches one frame from each stream.  After FAILS
 consecutive failures it kills the stream process for that port, resets the
 board (if mpremote can reach it) and relaunches the stream.
 """
+import os
 import subprocess
 import sys
 import time
@@ -15,7 +16,10 @@ PY = sys.executable
 LOG = ROOT / "logs" / "camera_watchdog.log"
 # (http port, OpenMV USB serial).  The serial keeps us on the same physical
 # camera when Windows renumbers COM ports after a replug.
-STREAMS = [(8101, "3180345E3532"), (8102, "315E34473532")]
+STREAMS = [
+    (8101, os.environ.get("AXIS_CAM1_SERIAL", "3180345E3532")),
+    (8102, os.environ.get("AXIS_CAM2_SERIAL", "315E34473532")),
+]
 INTERVAL = 15
 FAILS = 3
 

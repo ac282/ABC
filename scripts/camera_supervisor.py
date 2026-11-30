@@ -14,6 +14,7 @@ It only acts after the stream has failed for FAILS_TO_RESTART cycles, so a
 momentary hiccup does not tear the link down.  Run it once; it loops forever.
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -26,7 +27,10 @@ PY = sys.executable
 LOG = ROOT / "logs" / "camera_supervisor.log"
 
 # (http port, camera USB serial).  8101 = left arm camera, 8102 = right arm.
-STREAMS = [(8101, "3180345E3532"), (8102, "315E34473532")]
+STREAMS = [
+    (8101, os.environ.get("AXIS_CAM1_SERIAL", "3180345E3532")),
+    (8102, os.environ.get("AXIS_CAM2_SERIAL", "315E34473532")),
+]
 INTERVAL = 8.0
 FAILS_TO_RESTART = 2
 
