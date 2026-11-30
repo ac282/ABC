@@ -4,7 +4,7 @@ import { ref } from 'vue'
 const loading = ref(true)
 // Cache-busting version: bump it whenever dual.html changes so browsers cannot
 // keep showing an old copy (that is why a new button "was not there").
-const iframeSrc = '/dual.html?v=14'
+const iframeSrc = '/dual.html?v=16'
 </script>
 
 <template>

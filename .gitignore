@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+data/settings.json
+
+# Node / Vite
+web/node_modules/
+web/dist/
+npm-debug.log*
+
+# Generated evidence and local screenshots
+artifacts/
+.qa/
+
+# Runtime logs (device traffic, training output)
+logs/
+*.log
+
+# DSH session data
+.dsh/
+
+# Third-party Windows binaries (zadig / dfu-util) -- download them yourself
+tools/
+
+# Local tool state
+# Xiaozhi MCP endpoint contains a bearer token -- never commit it.
+.xiaozhi_mcp_url
+.xiaozhi_mcp_url.bak
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

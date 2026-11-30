@@ -1,0 +1,11 @@
+import { chromium } from 'playwright'
+const browser = await chromium.launch({ executablePath: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', headless: true, args: ['--enable-unsafe-swiftshader'] })
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+await page.goto('http://127.0.0.1:8765/', { waitUntil: 'networkidle' })
+await page.waitForTimeout(1200)
+await page.locator('[title*="设备链路"]').first().click()
+await page.waitForTimeout(500)
+console.log('SELECTED_PROTOCOL', await page.locator('.protocol-option.selected').allInnerTexts())
+console.log('ALL_PROTOCOLS', await page.locator('.protocol-title b').allInnerTexts())
+console.log('MIRROR', await page.locator('#mirror-port').inputValue())
+await browser.close()

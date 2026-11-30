@@ -88,7 +88,7 @@ ARMS.forEach(a=>{
   const btnWave = el('button',null,'打招呼');
   const actSel = el('select');
   [['nod','点头'],['shake','摇头'],['circle','画个圈'],['dance','跳个舞'],['grip','张合夹爪'],['stretch','伸懒腰'],
-   ['salute','敬礼'],['clap','鼓掌'],['heart','比心'],['triangle','画三角'],['square','画方块'],['yawn','打哈欠'],
+   ['salute','敬礼'],['bow','鞠躬'],['clap','鼓掌'],['heart','比心'],['triangle','画三角'],['square','画方块'],['yawn','打哈欠'],
    ['twist','扭腰'],['swing','摆臂'],['tap','敲桌面'],['raise','举手'],['wave2','挥手'],['point','指一指'],['flick','弹腕']]
     .forEach(([v,t])=>{ const o=el('option',null,t); o.value=v; actSel.append(o); });
   const btnAct = el('button',null,'执行动作');
@@ -97,7 +97,12 @@ ARMS.forEach(a=>{
   wrap.append(head, view, bar, stat);
   document.getElementById('root').append(wrap);
 
-  const api = (p, opt)=>fetch(a.api+p, Object.assign({headers:{'Content-Type':'application/json'}}, opt||{})).then(r=>r.json());
+  // Surface HTTP failures instead of silently returning the error body: a 409
+  // ("link not writable", drive disabled) has to be visible on the status line.
+  const api = (p, opt)=>fetch(a.api+p, Object.assign({headers:{'Content-Type':'application/json'}}, opt||{}))
+    .then(async r=>{ const data = await r.json().catch(()=>({}));
+      if(!r.ok){ throw new Error((data && (data.detail || data.message)) || ('HTTP '+r.status)); }
+      return data; });
   const post = (p, body)=>api(p,{method:'POST', body: body?JSON.stringify(body):undefined});
 
   btnConn.onclick = async ()=>{ stat.textContent='正在连接 '+a.port+'…';
@@ -105,7 +110,16 @@ ARMS.forEach(a=>{
       stat.textContent = '已连接 '+a.port+' · mode='+s.mode; }catch(e){ stat.textContent='连接失败: '+e; } };
   btnDrive.onclick = async ()=>{ try{ await post('/api/drive/enable'); stat.textContent='驱动已使能'; }catch(e){ stat.textContent='使能失败: '+e; } };
   btnGo.onclick = async ()=>{ try{ await post('/api/auto/start',{color:sel.value}); }catch(e){ stat.textContent='启动失败: '+e; } };
-  btnStop.onclick = async ()=>{ try{ await post('/api/auto/stop'); }catch(e){} };
+  // 停止: cancel the auto picker AND push the firmware stop frame, so a move
+  // already in flight (or a gesture started elsewhere) really halts.
+  btnStop.onclick = async ()=>{
+    stat.textContent='停止中…';
+    try{
+      await post('/api/auto/stop');
+      await post('/api/servo/stop');
+      stat.textContent='已停止（自动任务已取消 + 总线停止帧已发送）';
+    }catch(e){ stat.textContent='停止失败: '+e; }
+  };
   // Gripper: 松爪 opens the jaws (1150 us), 夹紧 closes them (1760 us).
   btnOpen.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1150}],timeMs:400}); stat.textContent='夹爪已松开'; }catch(e){ stat.textContent='松爪失败: '+e; } };
   btnClose.onclick = async ()=>{ try{ await post('/api/servos',{servos:[{channel:6,pulse:1760}],timeMs:500}); stat.textContent='夹爪已夹紧'; }catch(e){ stat.textContent='夹紧失败: '+e; } };
@@ -263,6 +277,11 @@ ARMS.forEach(a=>{
              {s:[{channel:2,pulse:1700},{channel:4,pulse:860}],t:700,d:850},
              {s:[{channel:2,pulse:1480},{channel:4,pulse:700}],t:700,d:850},
              {s:[{channel:2,pulse:1600},{channel:4,pulse:760}],t:700,d:850} ],
+    bow:   [ {s:[{channel:2,pulse:1600},{channel:3,pulse:1560},{channel:4,pulse:1350}],t:700,d:850},
+             {s:[{channel:2,pulse:1920},{channel:3,pulse:1900},{channel:4,pulse:700}],t:1200,d:1500},
+             {s:[{channel:2,pulse:1920},{channel:3,pulse:1900},{channel:4,pulse:700}],t:800,d:1000},
+             {s:[{channel:2,pulse:1600},{channel:3,pulse:1560},{channel:4,pulse:1350}],t:1000,d:1200},
+             {s:[{channel:2,pulse:1500},{channel:3,pulse:1500},{channel:4,pulse:1500}],t:800,d:1000} ],
     tap:   [ {s:[{channel:2,pulse:1520},{channel:4,pulse:700}],t:320,d:400},
              {s:[{channel:2,pulse:1580},{channel:4,pulse:740}],t:320,d:400},
              {s:[{channel:2,pulse:1520},{channel:4,pulse:700}],t:320,d:400},
@@ -309,9 +328,13 @@ ARMS.forEach(a=>{
     try{ await post('/api/camera/restart',{httpPort:a.camPort,comPort:a.comPort}); stat.textContent='摄像头已重启'; }
     catch(e){ stat.textContent='重启失败: '+e; }
   };
-  // 复位: back to the standard observation pose, jaws open.
+  // 复位: stop anything that is running first (a live pick would override the
+  // pose one frame later), halt the bus, then move to the observation pose.
   btnHome.onclick = async ()=>{
+    stat.textContent='复位到观察姿态…';
     try{
+      await post('/api/auto/stop');
+      await post('/api/servo/stop');
       await post('/api/drive/enable');
       await post('/api/servos',{servos:[
         {channel:1,pulse:1500},{channel:2,pulse:1500},{channel:3,pulse:1980},

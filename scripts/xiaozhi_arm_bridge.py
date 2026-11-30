@@ -13,8 +13,19 @@ import io
 import json
 import math
 import os
+import sys
 import time
 from pathlib import Path
+
+# The tunnel logs every JSON-RPC frame and the tool descriptions contain "µ" and
+# Chinese text.  On a GBK console (plain PowerShell, double-click launch) that
+# raises UnicodeEncodeError in the middle of a response and drops the MCP link,
+# so pin our own streams to UTF-8 instead of trusting the console code page.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 import httpx
 import numpy as np
@@ -301,20 +312,28 @@ def build_server() -> WebSocketTunnelMCP:
         try:
             st1 = await arm_get("/api/state")
             conn1 = st1.get("connection") or {}
-            ok1 = bool(conn1.get("open")) and bool((st1.get("safety") or {}).get("physicalOutput"))
+            safe1 = st1.get("safety") or {}
+            # "connected" is about the serial link; output enablement is a
+            # separate gate, so report it instead of calling a live link offline.
+            ok1 = bool(conn1.get("open")) and bool(conn1.get("port"))
+            drive1 = bool(safe1.get("physicalOutput")) or bool(safe1.get("driveEnabled"))
             count += 1 if ok1 else 0
             p1 = str(conn1.get("port") or "无")
-            lines.append("1号机 " + p1 + (" 已连接" if ok1 else " 未连接"))
+            lines.append("1号机 " + p1 + (" 已连接" if ok1 else " 未连接")
+                         + ("，输出已使能" if drive1 else "，输出未使能，需先使能驱动"))
         except Exception as exc:
             lines.append("1号机 服务不可用: " + str(exc))
         try:
             if await arm2_online():
                 st2 = await arm2_request("GET", "/api/state")
                 conn2 = st2.get("connection") or {}
-                ok2 = bool(conn2.get("open")) and bool((st2.get("safety") or {}).get("physicalOutput"))
+                safe2 = st2.get("safety") or {}
+                ok2 = bool(conn2.get("open")) and bool(conn2.get("port"))
+                drive2 = bool(safe2.get("physicalOutput")) or bool(safe2.get("driveEnabled"))
                 count += 1 if ok2 else 0
                 p2 = str(conn2.get("port") or "无")
-                lines.append("2号机 " + p2 + (" 已连接" if ok2 else " 未连接"))
+                lines.append("2号机 " + p2 + (" 已连接" if ok2 else " 未连接")
+                             + ("，输出已使能" if drive2 else "，输出未使能，需先使能驱动"))
             else:
                 lines.append("2号机 服务未启动")
         except Exception as exc:
@@ -340,9 +359,21 @@ def build_server() -> WebSocketTunnelMCP:
                     return True
                 return any(token in text for token in ("CH340", "CP210", "FTDI", "USB-SERIAL", "USB SERIAL"))
 
-            devices = [p.get("device") for p in ports if p.get("device") and is_arm_port(p)]
+            def is_voice_module(port):
+                # The XiaoZhi speaker itself hangs off a plain CH340
+                # (1A86:7523); the arm boards use CH340K (1A86:7522).  Connecting
+                # the arm link to the voice module steals its serial port and the
+                # arm never moves.
+                return int(port.get("vid") or -1) == 0x1A86 and int(port.get("pid") or -1) == 0x7523
+
+            candidates = [p for p in ports if p.get("device") and is_arm_port(p)]
+            ch340k = [p for p in candidates if int(p.get("pid") or -1) == 0x7522]
+            if ch340k:
+                candidates = ch340k
+            candidates = [p for p in candidates if not is_voice_module(p)]
+            devices = [p.get("device") for p in candidates]
             if not devices:
-                return "没有发现机械臂 CH340 串口（小智的 COM17 已排除）"
+                return "没有发现机械臂 CH340K 串口（小智语音模块的 CH340 已排除）"
             # Each arm is its OWN service instance: arm 1 on 8765, arm 2 on 8766.
             # Never pass the second arm as a mirror of the first -- they have
             # separate cameras and data dirs, and a mirror would fight over the
@@ -515,7 +546,7 @@ def build_server() -> WebSocketTunnelMCP:
 
     @server.tool(
         "arm_play",
-        "机械臂互动动作。action 可用英文键或中文名：nod/点头、shake/摇头、circle/画圈、dance/跳舞、grip/张合夹爪、stretch/伸懒腰、salute/敬礼、clap/鼓掌、heart/比心、triangle/画三角、square/画方块、yawn/打哈欠、twist/扭腰、swing/摆臂、tap/敲桌面、raise/举手、wave2/挥手、point/指一下、flick/弹腕。用户说“比个心/敬礼/鼓个掌/画三角/画方块/打哈欠/扭腰/摆臂/敲桌子/举手/挥挥手/指一下/弹腕”等都要调用本工具。",
+        "机械臂互动动作。action 可用英文键或中文名：nod/点头、shake/摇头、circle/画圈、dance/跳舞、grip/张合夹爪、stretch/伸懒腰、salute/敬礼、clap/鼓掌、heart/比心、triangle/画三角、square/画方块、yawn/打哈欠、twist/扭腰、swing/摆臂、tap/敲桌面、raise/举手、wave2/挥手、point/指一下、flick/弹腕、bow/鞠躬。用户说“比个心/敬礼/鼓个掌/画三角/画方块/打哈欠/扭腰/摆臂/敲桌子/举手/挥挥手/指一下/弹腕”等都要调用本工具。",
         {
             "type": "object",
             "properties": {
@@ -562,6 +593,14 @@ def build_server() -> WebSocketTunnelMCP:
                 (S((2, 1700), (3, 1900), (4, 900), (6, 1760)), 900, 1200),
                 (S((4, 780)), 600, 800),
                 (S((2, 1550), (3, 1980), (4, 760), (6, 1200)), 800, 1000),
+            ],
+            # 鞠躬：先微微抬头，再整个上身弯下去并低头，停一下再起身回正。
+            "bow": [
+                (S((2, 1600), (3, 1560), (4, 1350)), 700, 850),
+                (S((2, 1920), (3, 1900), (4, 700)), 1200, 1500),
+                (S((2, 1920), (3, 1900), (4, 700)), 800, 1000),
+                (S((2, 1600), (3, 1560), (4, 1350)), 1000, 1200),
+                (S((2, 1500), (3, 1500), (4, 1500)), 800, 1000),
             ],
             "clap": [
                 (S((6, 1780)), 260, 330), (S((6, 1180)), 260, 330),
@@ -632,13 +671,14 @@ def build_server() -> WebSocketTunnelMCP:
                   "摆臂": "swing", "摆摆手": "swing", "敲桌面": "tap", "敲桌子": "tap",
                   "举手": "raise", "举手示意": "raise", "挥手": "wave2",
                   "指一下": "point", "指一指": "point", "弹腕": "flick",
+                  "鞠躬": "bow", "鞠个躬": "bow", "鞠一躬": "bow", "行礼": "bow", "弯腰": "bow",
                   "点头": "nod", "摇头": "shake", "画圈": "circle", "画个圈": "circle",
                   "跳舞": "dance", "跳个舞": "dance", "夹爪": "grip", "张合夹爪": "grip",
                   "伸懒腰": "stretch"}
         key = _alias.get(key, _alias.get(key.replace(" ", ""), key))
         steps = plan.get(key) or plan["nod"]
         names = {"nod": "点头", "shake": "摇头", "circle": "画圈", "dance": "跳舞",
-                 "grip": "张合夹爪", "stretch": "伸懒腰"}
+                 "grip": "张合夹爪", "stretch": "伸懒腰", "bow": "鞠躬"}
         try:
             for servos, ms, wait in steps:
                 await step(servos, ms, wait)
@@ -646,6 +686,39 @@ def build_server() -> WebSocketTunnelMCP:
         except Exception as exc:
             return f"动作失败：{exc}"
 
+
+    @server.tool(
+        "arm_bow",
+        "机械臂鞠躬：上身向前弯下、低头，停一下再起身回正。用户说“鞠躬/鞠个躬/鞠一躬/行个礼/谢谢大家”时调用。",
+        {
+            "type": "object",
+            "properties": {
+                "arm": {"type": "string", "description": "可选：1 或 2；不填则两台一起鞠躬"},
+            },
+        },
+    )
+    async def arm_bow(arm: str | None = None):
+        both = arm is None
+        _apply_arm_arg(arm)
+        steps = [
+            ([{"channel": 2, "pulse": 1600}, {"channel": 3, "pulse": 1560}, {"channel": 4, "pulse": 1350}], 700, 850),
+            ([{"channel": 2, "pulse": 1920}, {"channel": 3, "pulse": 1900}, {"channel": 4, "pulse": 700}], 1200, 1500),
+            ([{"channel": 2, "pulse": 1920}, {"channel": 3, "pulse": 1900}, {"channel": 4, "pulse": 700}], 800, 1000),
+            ([{"channel": 2, "pulse": 1600}, {"channel": 3, "pulse": 1560}, {"channel": 4, "pulse": 1350}], 1000, 1200),
+            ([{"channel": 2, "pulse": 1500}, {"channel": 3, "pulse": 1500}, {"channel": 4, "pulse": 1500}], 800, 1000),
+        ]
+        try:
+            for servos, ms, wait in steps:
+                payload = {"servos": servos, "timeMs": int(ms)}
+                if both:
+                    await _post_all("/api/servos", payload)
+                else:
+                    await arm_post("/api/servos", payload)
+                await asyncio.sleep(wait / 1000.0)
+            where = "两台" if both else ("2号机" if ACTIVE_ARM["id"] == 2 else "1号机")
+            return f"{where}鞠躬完成"
+        except Exception as exc:
+            return f"鞠躬失败：{exc}"
 
     @server.tool(
         "arm_select",

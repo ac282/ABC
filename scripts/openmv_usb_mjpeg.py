@@ -1,4 +1,4 @@
-"""Read JPEG frames from a patched OpenMV camera over USB CDC and serve MJPEG.
+r"""Read JPEG frames from a patched OpenMV camera over USB CDC and serve MJPEG.
 
 The camera's main.py keeps its normal color-detection loop. The host sends one
 'b'F'' byte to request a frame; the camera replies with a 4-byte little-endian
@@ -18,9 +18,18 @@ import serial
 
 
 class FrameReader:
-    def __init__(self, port, baudrate=115200):
+    def __init__(self, port, baudrate=115200, framing="len32", serial_number=None):
         self.port = port
         self.baudrate = baudrate
+        # USB serial number of the camera we own; keeps the link on the same
+        # physical board when Windows renumbers the COM port.
+        self.serial_number = (serial_number or "").strip() or None
+        # Two firmwares are in the field: the plain pusher sends a 4-byte
+        # little-endian length before each JPEG, the colour-detection firmware
+        # sends b"OMV1" + 2-byte little-endian length.  "len32" keeps the old
+        # behaviour; "omv1" reads the detector's OMV1 frames.
+        self.framing = framing
+        self._buffer = None
         self.condition = threading.Condition()
         self.latest = None
         self.frame_id = 0
@@ -34,9 +43,19 @@ class FrameReader:
 
     def _candidate_ports(self):
         """The OpenMV's COM number changes whenever Windows re-enumerates it
-        (COM19 -> COM21 -> ...).  Prefer the configured port, then any other
-        port that looks like an OpenMV CDC device."""
+        (COM3 -> COM12 -> ...).  When a USB serial number is pinned, only that
+        physical camera is accepted; otherwise prefer the configured port and
+        then any other port that looks like an OpenMV CDC device."""
         import serial.tools.list_ports as list_ports
+        if self.serial_number:
+            matches = []
+            try:
+                for info in list_ports.comports():
+                    if (info.serial_number or "").upper() == self.serial_number.upper():
+                        matches.append(info.device)
+            except Exception:
+                pass
+            return matches
         found = [self.port]
         try:
             for info in list_ports.comports():
@@ -97,37 +116,101 @@ class FrameReader:
                 data.extend(chunk)
         return bytes(data)
 
+    def _reset_board(self):
+        """Hard-reset the board through its REPL.
+
+        Ctrl-D is not enough here: on this board main.py lives on the SD card,
+        so the soft reboot prints "MPY: soft reboot" and drops back to the >>>
+        prompt without starting the stream again.  Break to the REPL with
+        Ctrl-C, then let MicroPython reset the machine.
+        """
+        if not self.serial:
+            return
+        try:
+            self.serial.write(b"\x03")
+            time.sleep(0.4)
+            self.serial.reset_input_buffer()
+            self.serial.write(b"import machine; machine.reset()\r\n")
+            self.serial.flush()
+            time.sleep(1.0)
+            print("[OPENMV] hard reset sent", flush=True)
+        except Exception as exc:
+            print(f"[OPENMV] reset write failed: {exc}", flush=True)
+
     def _recover(self):
-        """Soft-reboot the OpenMV and reopen the CDC port after a stall."""
+        """Hard-reset the board and reopen the CDC port after a stall."""
         print("[OPENMV] frame timeout, recovering", flush=True)
+        self._reset_board()
         try:
             if self.serial:
                 self.serial.close()
         except Exception:
             pass
-        time.sleep(0.5)
         self.serial = None
-        deadline = time.time() + 15.0
-        while self.serial is None and time.time() < deadline and not self.stopped:
-            try:
-                self.serial = serial.Serial(self.port, self.baudrate, timeout=1.0, write_timeout=1.0)
-            except Exception as exc:
-                print(f"[OPENMV] reopen failed: {exc}", flush=True)
-                time.sleep(0.5)
+        # machine.reset() re-enumerates the USB device, so hold the port shut
+        # for a moment and then let the usual port scan find it again.
+        time.sleep(2.0)
+        self._buffer = None
+        self.serial = self._open_any(20.0)
         if self.serial is None:
+            print("[OPENMV] reopen failed, will retry", flush=True)
             return
         try:
-            time.sleep(0.3)
-            self.serial.reset_input_buffer()
-            self.serial.write(b"\x03\x04")
-            time.sleep(2.0)
+            time.sleep(0.5)
             self.serial.reset_input_buffer()
             self.last_frame_at = time.time()
             self.last_change_at = time.time()
             self.last_digest = None
-            print("[OPENMV] recovery reset sent", flush=True)
+            print(f"[OPENMV] recovery reopen ok on {self.port}", flush=True)
         except Exception as exc:
             print(f"[OPENMV] recovery failed: {exc}", flush=True)
+
+    def _read_len32(self):
+        header = self._read_exact(4)
+        if len(header) != 4:
+            return None
+        size = struct.unpack("<I", header)[0]
+        if size < 100 or size > 500000:
+            self.serial.reset_input_buffer()
+            return None
+        jpeg = self._read_exact(size)
+        if len(jpeg) != size:
+            return None
+        if not jpeg.endswith(b"\xff\xd9"):
+            jpeg = jpeg + b"\xff\xd9"
+        return jpeg
+
+    def _read_omv1(self):
+        """Read one b"OMV1" + <u16 length> + JPEG frame, resyncing on the magic."""
+        if self._buffer is None:
+            self._buffer = bytearray()
+        buf = self._buffer
+        chunk = self.serial.read(65536)
+        if chunk:
+            buf.extend(chunk)
+        if len(buf) < 6:
+            return None
+        if bytes(buf[:4]) != b"OMV1":
+            index = buf.find(b"OMV1")
+            if index < 0:
+                del buf[:-3]
+                return None
+            del buf[:index]
+            if len(buf) < 6:
+                return None
+        size = int.from_bytes(bytes(buf[4:6]), "little")
+        if size < 100 or size > 500000:
+            del buf[:4]
+            return None
+        if len(buf) < 6 + size:
+            return None
+        jpeg = bytes(buf[6:6 + size])
+        del buf[:6 + size]
+        if not jpeg.startswith(b"\xff\xd8"):
+            return None
+        if not jpeg.endswith(b"\xff\xd9"):
+            jpeg = jpeg + b"\xff\xd9"
+        return jpeg
 
     def _run(self):
         while not self.stopped:
@@ -136,18 +219,9 @@ class FrameReader:
                 if self.stopped:
                     break
             try:
-                header = self._read_exact(4)
-                if len(header) != 4:
+                jpeg = self._read_omv1() if self.framing == "omv1" else self._read_len32()
+                if jpeg is None:
                     continue
-                size = struct.unpack("<I", header)[0]
-                if size < 100 or size > 500000:
-                    self.serial.reset_input_buffer()
-                    continue
-                jpeg = self._read_exact(size)
-                if len(jpeg) != size:
-                    continue
-                if not jpeg.endswith(b"\xff\xd9"):
-                    jpeg = jpeg + b"\xff\xd9"
                 digest = hashlib.sha256(jpeg).digest()
                 with self.condition:
                     if digest != self.last_digest:
@@ -250,16 +324,28 @@ def main():
     parser.add_argument("--port", default="COM19")
     parser.add_argument("--http-port", type=int, default=8101)
     parser.add_argument("--baudrate", type=int, default=115200)
+    parser.add_argument("--framing", choices=("len32", "omv1"), default="len32",
+                        help="len32: 4-byte length + JPEG; omv1: OMV1 + u16 length + JPEG")
+    parser.add_argument("--serial", default="",
+                        help="USB serial number of the camera; follows it across COM renumbering")
     args = parser.parse_args()
-    reader = FrameReader(args.port, args.baudrate)
-    reader.start()
+    reader = FrameReader(args.port, args.baudrate, framing=args.framing, serial_number=args.serial)
     Handler.reader = reader
     server = ThreadingHTTPServer(("127.0.0.1", args.http_port), Handler)
-    print(f"OPENMV {args.port} -> http://127.0.0.1:{args.http_port}/stream", flush=True)
+    # Bind the HTTP port BEFORE a camera is found.  The web page then gets a
+    # clean 503 ("NO FRAME") instead of "connection refused", and this process
+    # keeps waiting for the camera across an unplug/replug instead of exiting.
+    threading.Thread(target=server.serve_forever, name="http", daemon=True).start()
+    print(f"OPENMV waiting for camera {args.serial or args.port} -> http://127.0.0.1:{args.http_port}/stream", flush=True)
     try:
-        server.serve_forever()
+        reader.start()
+        while not reader.stopped:
+            time.sleep(1.0)
+    except Exception as exc:
+        print(f"[OPENMV] reader stopped: {exc}", flush=True)
     finally:
         reader.stop()
+        server.shutdown()
 
 
 if __name__ == "__main__":

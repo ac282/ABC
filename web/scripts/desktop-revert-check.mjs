@@ -1,0 +1,18 @@
+import { chromium } from 'playwright'
+const browser = await chromium.launch({ executablePath: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', headless: true, args: ['--enable-unsafe-swiftshader'] })
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+const errors = []
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+page.on('pageerror', (e) => errors.push(e.message))
+await page.goto('http://127.0.0.1:8765/', { waitUntil: 'networkidle' })
+await page.waitForTimeout(1800)
+console.log('MOBILE_PAD', await page.locator('.mobile-pad').count())
+console.log('RAIL', (await page.locator('.tool-rail').innerText()).replace(/\n/g, ' | '))
+console.log('ACTIVE_MODE', await page.evaluate(async () => (await (await fetch('/api/state')).json()).mode))
+console.log('ERRORS', errors)
+await page.screenshot({ path: '../docs/screenshots/console-restored.png' })
+await page.setViewportSize({ width: 390, height: 844 })
+await page.waitForTimeout(500)
+console.log('PHONE_MOBILE_PAD', await page.locator('.mobile-pad').count())
+console.log('PHONE_RAIL', (await page.locator('.tool-rail').innerText()).replace(/\n/g, ' | '))
+await browser.close()
