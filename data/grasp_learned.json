@@ -1,0 +1,36 @@
+{
+ "backoff_us": -10,
+ "jaw_dx": -0.02,
+ "jaw_dy": -0.02,
+ "last_good": {
+  "backoff_us": -10,
+  "jaw_dx": -0.02,
+  "jaw_dy": -0.02
+ },
+ "fails_since_good": 0,
+ "attempts": 21,
+ "wins": 9,
+ "history": [
+  "win",
+  "win",
+  "win",
+  "win",
+  "still",
+  "still",
+  "still",
+  "still",
+  "still",
+  "still",
+  "still",
+  "still",
+  "still",
+  "still",
+  "still",
+  "still",
+  "win",
+  "win",
+  "win",
+  "win",
+  "win"
+ ]
+}
