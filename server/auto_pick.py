@@ -210,9 +210,12 @@ class AutoPickService:
                 # from an old frame (that is what "no block but a box" was).
                 "last": (
                     self._last
-                    if self._last and time.monotonic() - getattr(self, "_last_at", 0.0) < 2.5
+                    if self._last and time.monotonic() - getattr(self, "_last_at", 0.0) < 1.5
                     else None
                 ),
+                # Wall-clock age of the detection so the page can dim a box
+                # that no longer matches the picture (the arm is mid-move).
+                "lastAt": int(getattr(self, "_last_epoch", 0.0) * 1000) or None,
                 "camera": CAMERA_URL,
                 "cameraOffsetCm": CAMERA_OFFSET_CM,
                 "hardware": bool(
@@ -682,7 +685,9 @@ class AutoPickService:
         if base_area <= 0:
             return
         direction = None
-        for delta in (5.0, -5.0):
+        # 3 deg instead of 5: the first probe used to be a visible lurch, and
+        # five 5-deg creeps could carry the jaws past a close block.
+        for delta in (3.0, -3.0):
             before = self._pulse(2)
             self._move_joint(2, delta, 300)
             probe = self._detect()
@@ -694,7 +699,7 @@ class AutoPickService:
                 self._move_joint(2, (before - self._pulse(2)) / 7.4, 300)
         if direction is None:
             # Shoulder may be near a limit; try the elbow for the approach.
-            for delta in (5.0, -5.0):
+            for delta in (3.0, -3.0):
                 before = self._pulse(3)
                 self._move_joint(3, delta, 300)
                 probe = self._detect()
@@ -2376,6 +2381,7 @@ class AutoPickService:
             )
         self._last = result
         self._last_at = time.monotonic()
+        self._last_epoch = time.time()
         return result
 
     def _cost(self, detection: dict) -> float:

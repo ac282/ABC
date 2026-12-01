@@ -40,6 +40,8 @@
   .loopbar .name{font-size:13px;color:var(--txt)}
   .loopbar .info{font-size:12px;color:var(--acc)}
   .loopbar .hint{font-size:12px;color:var(--dim);margin-left:auto}
+  #poly.stale{opacity:.22}
+  .staledot{opacity:.25}
 </style>
 </head>
 <body>
@@ -377,6 +379,12 @@ ARMS.forEach(a=>{
     }catch(e){ stat.textContent='复位失败: '+e; }
   };
 
+  // The polygon comes from the last detection, the picture refreshes every
+  // 110 ms.  While the arm is swinging the two are a frame apart, so the box
+  // visibly trails the block ("识别框识别不到").  Track the pulses: when the
+  // arm moved since the previous poll the box is a ghost, when it settles the
+  // box snaps back onto the block.
+  let pulsesKey = '', detKey = '', detAt = 0;
   setInterval(async ()=>{
     try{
       const s = await api('/api/state'); const st = await api('/api/auto/status');
@@ -385,20 +393,28 @@ ARMS.forEach(a=>{
       let line = '状态: '+st.state+'  ·  '+(st.message||'');
       if(last.found) line += '\n识别: '+last.color+'  面积 '+last.area+'  中心 '+last.center.map(v=>v.toFixed(2)).join(',');
       if(s.busServos && s.busServos.pulses) line += '\n脉宽: '+s.busServos.pulses.join(' / ');
+      const nowKey = (s.busServos && s.busServos.pulses ? s.busServos.pulses.join(',') : '');
+      const moving = pulsesKey !== '' && nowKey !== pulsesKey;
+      pulsesKey = nowKey;
+      const key = JSON.stringify(last);
+      if(key !== detKey){ detKey = key; detAt = Date.now(); }
+      const detAge = st.lastAt ? (Date.now() - st.lastAt) : 99999;
+      const stale = moving || detAge > 500;
+      if(stale) line += '\n（机械臂运动中，识别框为上一帧位置）';
       stat.textContent = line;
-      // overlay: exact four-corner polygon from the detector
       const pts = last.found && last.polygon && last.polygon.length===4 ? last.polygon : null;
       if(pts){
         poly.setAttribute('points', pts.map(p=>p.join(',')).join(' '));
         poly.style.display='';
-        pts.forEach((p,i)=>{ dots[i].setAttribute('cx',p[0]); dots[i].setAttribute('cy',p[1]); dots[i].style.display=''; });
+        poly.classList.toggle('stale', stale);
+        pts.forEach((p,i)=>{ dots[i].setAttribute('cx',p[0]); dots[i].setAttribute('cy',p[1]); dots[i].style.display=''; dots[i].classList.toggle('staledot', stale); });
       } else {
         poly.style.display='none';
         dots.forEach(d=>{ d.style.display='none'; });
       }
       btnGo.className = 'go'+(st.state==='running'||st.state==='searching'?' on':'');
     }catch(e){ dot.className='dot'; stat.textContent='后端未响应 ('+a.api+')'; }
-  }, 500);
+  }, 300);
 
   // snapshot polling keeps both halves live without MJPEG proxy
   // The server serves only the LATEST jpeg, so polling faster cannot build a
