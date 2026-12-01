@@ -255,6 +255,13 @@ def port_of(command, flag):
         return None
 
 
+def is_launcher(command: str) -> bool:
+    """True for the .venv launcher row of a bridge (the child row is the same
+    logical process)."""
+    exe = command.strip().split(" ", 1)[0].strip('"').lower()
+    return ".venv" in exe
+
+
 def present_serials():
     try:
         from serial.tools import list_ports
@@ -268,6 +275,13 @@ def ensure_cameras(processes, fails):
     known = {port for port, _serial in CAM_STREAMS}
     for pid, command in processes:
         if "openmv_usb_mjpeg" in command:
+            if "--serial" not in command:
+                # Legacy launch by COM number: it cannot survive a replug and
+                # the serial-pinned bridge for the same port then competes with
+                # it for the USB device -- the picture flickers or freezes.
+                log(f"removing legacy camera bridge pid {pid}")
+                kill(pid)
+                continue
             port = port_of(command, "--http-port")
             if port not in known:
                 log(f"removing stray camera bridge pid {pid} port={port}")
@@ -276,11 +290,19 @@ def ensure_cameras(processes, fails):
     for port, serial in CAM_STREAMS:
         status = camera_status(port)
         present = serial.upper() in serials
+        # One bridge shows up as TWO python rows: the .venv launcher and the
+        # interpreter it starts.  Only count launcher rows as copies, otherwise
+        # the supervisor would "deduplicate" the pair and kill its own camera.
+        rows = [(pid, command) for pid, command in processes
+                if "openmv_usb_mjpeg" in command and port_of(command, "--http-port") == port]
+        mine = [pid for pid, command in rows if is_launcher(command)]
         if status == 200:
+            if len(mine) > 1:
+                for pid in sorted(mine)[:-1]:
+                    log(f"killing duplicate camera bridge pid {pid} port={port}")
+                    kill(pid)
             fails[port] = 0
             continue
-        mine = [pid for pid, command in processes
-                if "openmv_usb_mjpeg" in command and port_of(command, "--http-port") == port]
         if not mine:
             spawn(f"cam{1 if port == CAM_STREAMS[0][0] else 2}",
                   ["-u", "scripts/openmv_usb_mjpeg.py", "--serial", serial, "--http-port", str(port)])
@@ -294,7 +316,7 @@ def ensure_cameras(processes, fails):
         log(f"camera {port} no frame although {serial} is present ({fails[port]}/{CAM_FAILS_TO_RESTART})")
         if fails[port] < CAM_FAILS_TO_RESTART:
             continue
-        for pid in mine:
+        for pid, _command in rows:
             kill(pid)
         time.sleep(1.0)
         spawn(f"cam{1 if port == CAM_STREAMS[0][0] else 2}",
