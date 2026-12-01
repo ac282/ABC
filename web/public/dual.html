@@ -30,6 +30,16 @@
   .stat{padding:6px 12px 10px;color:var(--dim);font-size:12px;white-space:pre-wrap;word-break:break-all}
   .stat b{color:var(--txt)}
   select{background:#1b222b;color:var(--txt);border:1px solid #2a3441;border-radius:6px;padding:5px 8px}
+  .loopbar{display:flex;align-items:center;gap:12px;padding:8px 16px;border-bottom:1px solid var(--line);background:#0e1216}
+  .loopbar .switch{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+  .loopbar .switch input{position:absolute;opacity:0;width:0;height:0}
+  .loopbar .track{width:38px;height:20px;border-radius:10px;background:#2a3441;border:1px solid #35404d;position:relative;transition:background .18s ease,border-color .18s ease}
+  .loopbar .knob{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#cfd8e3;transition:transform .18s ease}
+  .loopbar input:checked + .track{background:#0f3d24;border-color:#1f7a45}
+  .loopbar input:checked + .track .knob{transform:translateX(18px);background:#7ef0b0}
+  .loopbar .name{font-size:13px;color:var(--txt)}
+  .loopbar .info{font-size:12px;color:var(--acc)}
+  .loopbar .hint{font-size:12px;color:var(--dim);margin-left:auto}
 </style>
 </head>
 <body>
@@ -37,6 +47,15 @@
   <h1>AXIS 双机操控台</h1>
   <span class="tag">左：1 号臂 COM14 · 相机 8101 ／ 右：2 号臂 COM15 · 相机 8102</span>
 </header>
+<div class="loopbar">
+  <label class="switch">
+    <input id="loopToggle" type="checkbox">
+    <span class="track"><span class="knob"></span></span>
+    <span class="name">循环抓取</span>
+  </label>
+  <span class="info" id="loopInfo">关闭</span>
+  <span class="hint">开启后每 2 分钟两台各随机抓一个方块（页面关闭即停止）</span>
+</div>
 <main id="root"></main>
 <script>
 const ARMS = [
@@ -44,6 +63,7 @@ const ARMS = [
   {id:2, api:'http://127.0.0.1:8766', cam:'http://127.0.0.1:8102/snapshot', port:'COM15', camPort:8102, comPort:'COM20'},
 ];
 const COLORS = [['auto','自动'],['red','红'],['green','绿'],['blue','蓝'],['yellow','黄']];
+const PANELS = [];
 
 function el(tag, cls, txt){const e=document.createElement(tag); if(cls)e.className=cls; if(txt!=null)e.textContent=txt; return e;}
 
@@ -329,12 +349,25 @@ ARMS.forEach(a=>{
     catch(e){ stat.textContent='重启失败: '+e; }
   };
   // 复位: stop anything that is running first (a live pick would override the
-  // pose one frame later), halt the bus, then move to the observation pose.
+  // pose one frame later), clear a latched e-stop, reconnect a dropped link,
+  // then move to the observation pose.
   btnHome.onclick = async ()=>{
     stat.textContent='复位到观察姿态…';
     try{
       await post('/api/auto/stop');
       await post('/api/servo/stop');
+      let st = await api('/api/state');
+      if (st.safety && st.safety.estop){
+        stat.textContent='急停锁定中，正在复位急停…';
+        await post('/api/safety/estop/reset');
+        await new Promise(r=>setTimeout(r,300));
+        st = await api('/api/state');
+      }
+      if (!(st.connection && st.connection.open) && st.mode !== 'simulation'){
+        stat.textContent='链路未连接，正在重连…';
+        try { await post('/api/device/reconnect'); } catch(e){}
+        await new Promise(r=>setTimeout(r,1500));
+      }
       await post('/api/drive/enable');
       await post('/api/servos',{servos:[
         {channel:1,pulse:1500},{channel:2,pulse:1500},{channel:3,pulse:1980},
@@ -371,7 +404,78 @@ ARMS.forEach(a=>{
   // The server serves only the LATEST jpeg, so polling faster cannot build a
   // backlog -- it just cuts the visible delay.
   setInterval(()=>{ img.src = a.cam + '?t=' + Date.now(); }, 110);
+
+  PANELS.push({ a, stat, sel, api, post });
 });
+
+// ---- 每 2 分钟两台各随机抓一个方块 -------------------------------------
+const LOOP_COLORS = [['red','红'],['green','绿'],['blue','蓝'],['yellow','黄']];
+const loopToggle = document.getElementById('loopToggle');
+const loopInfo = document.getElementById('loopInfo');
+const LOOP_PERIOD_MS = 120000;
+let loopTimer = null, loopCounter = null, loopNextAt = 0, loopBusy = false;
+
+async function loopRound(){
+  if (loopBusy) return [];
+  loopBusy = true;
+  const started = [];
+  for (const p of PANELS){
+    try{
+      const st = await fetch(p.a.api + '/api/auto/status').then(r=>r.json());
+      if (!['idle','done','error'].includes(st.state)) continue;
+      const pick = LOOP_COLORS[Math.floor(Math.random() * LOOP_COLORS.length)];
+      await fetch(p.a.api + '/api/auto/start', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({color: pick[0]})
+      });
+      p.sel.value = pick[0];
+      started.push(p.a.id + '号→' + pick[1]);
+    }catch(e){ p.stat.textContent = '循环抓取启动失败: ' + e; }
+  }
+  loopBusy = false;
+  return started;
+}
+
+function loopTick(){
+  const left = Math.max(0, loopNextAt - Date.now());
+  const total = Math.ceil(left / 1000);
+  loopInfo.textContent = '下次 ' + String(Math.floor(total / 60)).padStart(2,'0') + ':' +
+                         String(total % 60).padStart(2,'0') + ' · 每 2 分钟';
+}
+
+function clearLoopTimers(){
+  if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
+  if (loopCounter) { clearInterval(loopCounter); loopCounter = null; }
+}
+
+function loopOff(){
+  clearLoopTimers();
+  loopToggle.checked = false;
+  localStorage.setItem('axisLoop', '0');
+  loopInfo.textContent = '关闭';
+}
+
+function loopOn(runNow){
+  clearLoopTimers();
+  loopToggle.checked = true;
+  localStorage.setItem('axisLoop', '1');
+  const fire = () => {
+    loopRound().then(list => { if (list.length) loopInfo.textContent = '本轮 ' + list.join('，'); });
+    loopNextAt = Date.now() + LOOP_PERIOD_MS;
+    loopTimer = setTimeout(fire, LOOP_PERIOD_MS);
+  };
+  loopNextAt = Date.now() + LOOP_PERIOD_MS;
+  loopCounter = setInterval(loopTick, 1000);
+  loopTick();
+  loopTimer = setTimeout(fire, LOOP_PERIOD_MS);
+  if (runNow){
+    loopInfo.textContent = '已开启，先抓一轮…';
+    loopRound().then(list => { if (list.length) loopInfo.textContent = '本轮 ' + list.join('，'); });
+  }
+}
+
+loopToggle.onchange = () => { loopToggle.checked ? loopOn(true) : loopOff(); };
+if (localStorage.getItem('axisLoop') === '1') loopOn(true);
 </script>
 </body>
 </html>
