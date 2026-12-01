@@ -449,7 +449,9 @@ class AutoPickService:
             # Depth creep is a within-run retry aid only.  It used to survive
             # across runs, so after a few failed grabs every new pick started
             # 20-100 us deeper and the gripper drove PAST the block ("往前多移动").
-            self._grasp_depth_offset = 0
+            # A per-arm backoff pulls the shoulder back a little every grasp, so
+            # the jaws stop short of the far face instead of past it.
+            self._grasp_depth_offset = -self._grasp_backoff()
             # Without this the "rotate the jaws" step ran only on the FIRST pick
             # of a session and never again -- exactly why no jaw adjustment was
             # visible after a later calibration.
@@ -479,7 +481,12 @@ class AutoPickService:
     def probe(self, color: str = "auto") -> dict:
         """One-shot detection for the live overlay; does not touch the state."""
         saved = self._color
+        worker = getattr(self, "_worker", None)
         try:
+            # A finished/cancelled pick leaves _cancel set; the live overlay is
+            # not a pick, so clear it (never while a worker is actually alive).
+            if not (worker is not None and worker.is_alive()):
+                self._cancel.clear()
             raw = str(color or "auto").strip().lower()
             self._color = COLOR_ALIASES.get(raw, raw)
             return self._detect()
@@ -1403,6 +1410,14 @@ class AutoPickService:
         except Exception:
             return {"base": 0, "shoulder": 0, "elbow": 0}
 
+    def _grasp_backoff(self) -> int:
+        """Microseconds to pull the shoulder back before the final descent."""
+        try:
+            raw = json.loads((DATA_DIR / "grasp_backoff.json").read_text(encoding="utf-8"))
+            return max(0, min(80, int(raw.get("us", 0))))
+        except Exception:
+            return 0
+
     def _roll_sign(self) -> int:
         """Direction that turns the jaws toward the block's measured angle.
 
@@ -2220,7 +2235,10 @@ class AutoPickService:
             # through the full visual alignment (base + wrist + distance) and
             # grasp again, a little deeper each time.
             self._retry_depth = getattr(self, "_retry_depth", 0) + 1
-            self._grasp_depth_offset = min(100, getattr(self, "_grasp_depth_offset", 0) + 20)
+            # RETREAT on a failed grab (operator's rule): a deeper retry drove
+            # the jaws past the cube; pulling the shoulder back a little each
+            # time finds the cube's face again.
+            self._grasp_depth_offset = max(-100, getattr(self, "_grasp_depth_offset", 0) - 20)
             # ... and it also rotates the grasp angle for the next attempt.
             self._grasp_roll_override = (getattr(self, "_grasp_roll_override", 0) + 15) % 90
             # An empty grab with the jaws turned the "wrong" way is exactly what
