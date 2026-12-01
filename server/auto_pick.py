@@ -1427,7 +1427,7 @@ class AutoPickService:
         """Microseconds to pull the shoulder back before the final descent."""
         try:
             raw = json.loads((DATA_DIR / "grasp_backoff.json").read_text(encoding="utf-8"))
-            return max(0, min(120, int(raw.get("us", 0))))
+            return max(grasp_learner.BACKOFF_MIN, min(grasp_learner.BACKOFF_MAX, int(raw.get("us", 0))))
         except Exception:
             return 0
 
@@ -1463,7 +1463,8 @@ class AutoPickService:
         return self.learned()
 
     def backoff(self) -> int:
-        return self._grasp_backoff()
+        params = getattr(self, "_learn_params", None) or grasp_learner.load(DATA_DIR)
+        return int(params.get("backoff_us", self._grasp_backoff()) or 0)
 
     def set_backoff(self, delta: int = 0, us: int | None = None) -> int:
         """Operator trim: + pulls the jaws back, - pushes them deeper.
