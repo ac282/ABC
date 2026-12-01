@@ -42,10 +42,15 @@ CAM_STREAMS = [
 ]
 CAM_FAILS_TO_RESTART = 2
 ARM_SERVICES = [
-    (8765, {}),
+    (8765, {"AXIS_GRASP_DIR": str(ROOT / "data")}),
     (8766, {
         "AXIS_CAMERA_URL": "http://127.0.0.1:8102/snapshot",
         "AXIS_DATA_DIR": str(ROOT / "data_arm2"),
+        # Both arms share ONE set of grasp parameters (offsets, backoff, learned
+        # knobs, jaw point, roll sign): the operator wants arm 2 to behave
+        # exactly like arm 1, so a successful tuning on either arm applies to
+        # both.
+        "AXIS_GRASP_DIR": str(ROOT / "data"),
     }),
 ]
 ARM_PID = 0x7522

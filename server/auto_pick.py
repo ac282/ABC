@@ -143,13 +143,17 @@ COLOR_ALIASES = {
 # Data dir per instance: arm 2 starts with AXIS_DATA_DIR=data_arm2, otherwise
 # both arms write into data\ and overwrite each other's calibration.
 DATA_DIR = Path(os.environ.get("AXIS_DATA_DIR") or (Path(__file__).resolve().parents[1] / "data"))
+# Grasp tuning (offsets, backoff, learned knobs, jaw point, roll sign) can be
+# SHARED between the two arms by pointing AXIS_GRASP_DIR at one directory:
+# both arms then train the same parameters and behave identically.
+GRASP_DIR = Path(os.environ.get("AXIS_GRASP_DIR") or DATA_DIR)
 TARGET_FILE = DATA_DIR / "auto_target.json"
 MARK_FILE = DATA_DIR / "auto_mark.json"
 # Learned jaw point: every SUCCESSFUL grasp stores where the cube sat in the
 # frame at the moment of closing plus its apparent area.  The camera-to-jaw
 # offset projects differently near vs far, so one sample per distance is kept
 # and the closest one is used as the aim point (replaces hard-coded 0.60/0.55).
-JAW_POINT_FILE = DATA_DIR / "jaw_point.json"
+JAW_POINT_FILE = GRASP_DIR / "jaw_point.json"
 # Fixed drop positions (overridable in data/place_poses.json):
 #   red -> left end, green -> beside red, blue -> right end, yellow -> beside blue
 PLACE_FILE = DATA_DIR / "place_poses.json"
@@ -232,7 +236,7 @@ class AutoPickService:
                     "backoff_us": int(p.get("backoff_us", 0) or 0),
                     "jaw_dx": float(p.get("jaw_dx", 0.0) or 0.0),
                     "jaw_dy": float(p.get("jaw_dy", 0.0) or 0.0),
-                })(getattr(self, "_learn_params", None) or grasp_learner.load(DATA_DIR)),
+                })(getattr(self, "_learn_params", None) or grasp_learner.load(GRASP_DIR)),
             }
 
     def _load_mark(self) -> None:
@@ -458,12 +462,12 @@ class AutoPickService:
             # Depth creep is a within-run retry aid only; the starting depth
             # comes from the learned parameters (or the operator's manual trim
             # when nothing has been learned yet).
-            self._learn_params = grasp_learner.load(DATA_DIR)
-            if not (DATA_DIR / grasp_learner.PARAMS_FILE).exists():
+            self._learn_params = grasp_learner.load(GRASP_DIR)
+            if not (GRASP_DIR / grasp_learner.PARAMS_FILE).exists():
                 # Seed the learner with the operator's manual trim so the first
                 # training round starts where the hand tuning left off.
                 self._learn_params["backoff_us"] = self._grasp_backoff()
-                grasp_learner.save(DATA_DIR, self._learn_params)
+                grasp_learner.save(GRASP_DIR, self._learn_params)
             self._grasp_depth_offset = -int(self._learn_params.get("backoff_us", 0) or 0)
             # Without this the "rotate the jaws" step ran only on the FIRST pick
             # of a session and never again -- exactly why no jaw adjustment was
@@ -1416,7 +1420,7 @@ class AutoPickService:
         Arm 2 needed "a bit more to the right and a bit deeper" than arm 1,
         so the numbers live in that arm's data dir instead of in the code."""
         try:
-            raw = json.loads((DATA_DIR / "grasp_offset.json").read_text(encoding="utf-8"))
+            raw = json.loads((GRASP_DIR / "grasp_offset.json").read_text(encoding="utf-8"))
             return {"base": int(raw.get("base", 0)),
                     "shoulder": int(raw.get("shoulder", 0)),
                     "elbow": int(raw.get("elbow", 0))}
@@ -1426,7 +1430,7 @@ class AutoPickService:
     def _grasp_backoff(self) -> int:
         """Microseconds to pull the shoulder back before the final descent."""
         try:
-            raw = json.loads((DATA_DIR / "grasp_backoff.json").read_text(encoding="utf-8"))
+            raw = json.loads((GRASP_DIR / "grasp_backoff.json").read_text(encoding="utf-8"))
             return max(grasp_learner.BACKOFF_MIN, min(grasp_learner.BACKOFF_MAX, int(raw.get("us", 0))))
         except Exception:
             return 0
@@ -1441,14 +1445,14 @@ class AutoPickService:
         payload = {"area": int(area), "cx": round(cx, 4), "cy": round(cy, 4),
                    "base": int(self._pulse(1))}
         try:
-            (DATA_DIR / "jaw_calibrated.json").write_text(json.dumps(payload), encoding="utf-8")
+            (GRASP_DIR / "jaw_calibrated.json").write_text(json.dumps(payload), encoding="utf-8")
         except Exception:
             pass
         self._message = f"夹爪点已记住 {cx:.3f},{cy:.3f}"
         return {"ok": True, **payload}
 
     def learned(self) -> dict:
-        params = getattr(self, "_learn_params", None) or grasp_learner.load(DATA_DIR)
+        params = getattr(self, "_learn_params", None) or grasp_learner.load(GRASP_DIR)
         return {
             "attempts": int(params.get("attempts", 0)),
             "wins": int(params.get("wins", 0)),
@@ -1459,11 +1463,11 @@ class AutoPickService:
         }
 
     def reset_learning(self) -> dict:
-        self._learn_params = grasp_learner.reset(DATA_DIR)
+        self._learn_params = grasp_learner.reset(GRASP_DIR)
         return self.learned()
 
     def backoff(self) -> int:
-        params = getattr(self, "_learn_params", None) or grasp_learner.load(DATA_DIR)
+        params = getattr(self, "_learn_params", None) or grasp_learner.load(GRASP_DIR)
         return int(params.get("backoff_us", self._grasp_backoff()) or 0)
 
     def set_backoff(self, delta: int = 0, us: int | None = None) -> int:
@@ -1473,7 +1477,7 @@ class AutoPickService:
         and the legacy trim file, so the button works whether or not the
         learner has data for this arm.
         """
-        params = getattr(self, "_learn_params", None) or grasp_learner.load(DATA_DIR)
+        params = getattr(self, "_learn_params", None) or grasp_learner.load(GRASP_DIR)
         current = int(params.get("backoff_us", self._grasp_backoff()) or 0)
         target = int(us) if us is not None else current + int(delta)
         target = max(grasp_learner.BACKOFF_MIN, min(grasp_learner.BACKOFF_MAX, target))
@@ -1489,11 +1493,11 @@ class AutoPickService:
             }
             params["fails_since_good"] = 0
             self._learn_params = params
-            grasp_learner.save(DATA_DIR, params)
+            grasp_learner.save(GRASP_DIR, params)
         except Exception:
             pass
         try:
-            (DATA_DIR / "grasp_backoff.json").write_text(json.dumps({"us": target}), encoding="utf-8")
+            (GRASP_DIR / "grasp_backoff.json").write_text(json.dumps({"us": target}), encoding="utf-8")
         except Exception:
             pass
         return target
@@ -1508,7 +1512,7 @@ class AutoPickService:
         the retry logic flips when a grasp comes up empty.
         """
         try:
-            raw = json.loads((DATA_DIR / "roll.json").read_text(encoding="utf-8"))
+            raw = json.loads((GRASP_DIR / "roll.json").read_text(encoding="utf-8"))
             return -1 if int(raw.get("sign", 1)) < 0 else 1
         except Exception:
             return 1
@@ -1516,7 +1520,7 @@ class AutoPickService:
     def _flip_roll_sign(self) -> None:
         cur = self._roll_sign()
         try:
-            (DATA_DIR / "roll.json").write_text(json.dumps({"sign": -cur}), encoding="utf-8")
+            (GRASP_DIR / "roll.json").write_text(json.dumps({"sign": -cur}), encoding="utf-8")
             self._message = (self._message + "（转腕方向改为 "
                              + ("+" if -cur > 0 else "-") + "，下次生效）")
         except Exception:
@@ -1529,7 +1533,7 @@ class AutoPickService:
         cur["shoulder"] = max(-40, min(40, cur["shoulder"] + int(d2)))
         cur["elbow"] = max(-30, min(30, cur["elbow"] + int(d3)))
         try:
-            (DATA_DIR / "grasp_offset.json").write_text(json.dumps(cur), encoding="utf-8")
+            (GRASP_DIR / "grasp_offset.json").write_text(json.dumps(cur), encoding="utf-8")
             self._message = (self._message + "（已记住偏移 "
                              + str(cur["base"]) + "/" + str(cur["shoulder"])
                              + "/" + str(cur["elbow"]) + "）")
@@ -1755,7 +1759,7 @@ class AutoPickService:
         # really surround a block, press "记住夹爪点", and this image spot is
         # where every future pick aims.  Learned samples are only a fallback.
         try:
-            cal = json.loads((DATA_DIR / "jaw_calibrated.json").read_text(encoding="utf-8"))
+            cal = json.loads((GRASP_DIR / "jaw_calibrated.json").read_text(encoding="utf-8"))
             cx = min(0.95, max(0.05, float(cal["cx"])))
             cy = min(0.95, max(0.05, float(cal["cy"])))
             return cx, cy
@@ -2322,7 +2326,7 @@ class AutoPickService:
             if _det.get("center"):
                 _features["center"] = [round(float(_det["center"][0]), 3), round(float(_det["center"][1]), 3)]
             outcome = "win" if result == "ok" else ("moved" if result == "moved" else "still")
-            self._learn_params = grasp_learner.observe(DATA_DIR, outcome, _features)
+            self._learn_params = grasp_learner.observe(GRASP_DIR, outcome, _features)
         except Exception:
             pass
         if result == "ok":
