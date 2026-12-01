@@ -239,12 +239,30 @@ class FrameReader:
                 time.sleep(0.4)
 
     def wait_frame(self, last_id, timeout=5.0):
+        """Newest JPEG; with last_id > -1 wait for a HIGHER frame id.
+
+        The picker passes the id of the frame it measured before moving a
+        servo.  Returning the old frame again made the alignment loop correct
+        against the pre-move picture -- it looked like the arm "kept moving
+        while the box never locked".
+        """
+        deadline = time.time() + timeout
         with self.condition:
-            if self.latest is None:
-                self.condition.wait(timeout)
-            if self.latest is None or time.time() - self.last_change_at > 3.0:
-                return None, last_id
-            return self.latest, self.frame_id
+            while True:
+                if self.latest is None:
+                    remaining = deadline - time.time()
+                    if remaining <= 0:
+                        return None, last_id
+                    self.condition.wait(min(remaining, 0.1))
+                    continue
+                if time.time() - getattr(self, "last_frame_at", 0.0) > 3.0:
+                    return None, last_id
+                if last_id is None or last_id < 0 or self.frame_id > last_id:
+                    return self.latest, self.frame_id
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    return self.latest, self.frame_id
+                self.condition.wait(min(remaining, 0.1))
 
 
 class Handler(BaseHTTPRequestHandler):

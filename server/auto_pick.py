@@ -1085,10 +1085,11 @@ class AutoPickService:
         if target == before:
             return False
         self.controller.set_bus_servo(channel, target, time_ms)
-        # 0.5 s made every alignment iteration cost ~1.5 s and a full pick 70 s+.
-        # The move itself is commanded with time_ms; one frame at ~10 fps is
-        # enough settling, so 0.3 s keeps the loop honest and twice as fast.
-        self._sleep(0.3)
+        # Wait for the commanded travel to FINISH before the next frame is
+        # measured.  0.3 s after a 360 ms move sampled the picture mid-flight,
+        # the loop then corrected against a half-finished move and hunted
+        # ("机械臂一直动、识别框永远对不上").
+        self._sleep(max(0.45, time_ms / 1000.0 + 0.18))
         return self._pulse(channel) != before
 
     def _approach_and_center(self) -> bool:
@@ -1099,6 +1100,14 @@ class AutoPickService:
         until the block fills the window.  There is no "was it big enough" gate
         any more -- being seen is enough to start adjusting.
         """
+        # Operator rule: once the detector has the block, STOP moving and let
+        # the picture settle before correcting.  The old loop kept issuing
+        # small moves while measuring an already-stale frame, so the box never
+        # appeared to lock and the arm seemed to hunt forever.
+        if self._last and self._last.get("found"):
+            self._message = "已锁定方块，停住确认"
+            self._sleep(0.45)
+            self._last = self._detect()
         # Align the detection box to the CALIBRATED gripper point: that is the
         # image spot where a block sits when the jaws are around it.  Using a
         # hard-coded centre here was why the box could be nicely framed while
@@ -1121,6 +1130,14 @@ class AutoPickService:
         size_ok = False
         x_stuck = 0
         y_stuck = 0
+        # Progress watchdogs: a saturated joint (or a servo that no longer
+        # moves the picture) makes the fine loop spin for tens of seconds
+        # while the operator watches the arm twitch.  If an axis has not
+        # improved for 8 corrections, accept it and grasp from here.
+        best_x_err = 1.0
+        best_y_err = 1.0
+        no_x_progress = 0
+        no_y_progress = 0
         for _ in range(60):
             if self._cancel.is_set():
                 raise AutoPickError("已停止")
@@ -1301,14 +1318,30 @@ class AutoPickService:
                 self._message = f"正在慢慢靠近方块（面积 {int(area)}）"
                 self._sleep(0.5)
                 continue
+            if abs(err_x) < best_x_err - 0.01:
+                best_x_err = abs(err_x)
+                no_x_progress = 0
+            else:
+                no_x_progress += 1
             if not x_ok:
+                if no_x_progress >= 8:
+                    x_ok = True
+                    continue
                 # Gains come from a measured image Jacobian: a 4 deg base move
                 # shifts the block by 0.09 in x, so 45 deg per unit error.
                 self._message = "慢慢校准左右"
                 if not self._step_axis(1, max(-7.0, min(7.0, -err_x * 45.0)), 320):
                     x_stuck += 1
                 continue
+            if abs(err_y) < best_y_err - 0.01:
+                best_y_err = abs(err_y)
+                no_y_progress = 0
+            else:
+                no_y_progress += 1
             if not y_ok:
+                if no_y_progress >= 8:
+                    y_ok = True
+                    continue
                 if y_stuck >= 1:
                     # The wrist is already at its stop; the shoulder moves the
                     # picture vertically too (measured -0.067 per 4 deg).  This
