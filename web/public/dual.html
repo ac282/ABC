@@ -40,8 +40,8 @@
   .loopbar .name{font-size:13px;color:var(--txt)}
   .loopbar .info{font-size:12px;color:var(--acc)}
   .loopbar .hint{font-size:12px;color:var(--dim);margin-left:auto}
-  #poly.stale{opacity:.22}
-  .staledot{opacity:.25}
+  #poly.stale{opacity:.6;stroke-dasharray:7 5}
+  #poly.stale .staledot{opacity:.5}
 </style>
 </head>
 <body>
@@ -384,23 +384,36 @@ ARMS.forEach(a=>{
   // visibly trails the block ("识别框识别不到").  Track the pulses: when the
   // arm moved since the previous poll the box is a ghost, when it settles the
   // box snaps back onto the block.
-  let pulsesKey = '', detKey = '', detAt = 0;
+  let pulsesKey = '', detKey = '', detAt = 0, liveDet = null, liveAt = 0;
+  const BUSY = ['running','searching','grasping','detecting','homing','verifying','placing','offsetting','lifting'];
   setInterval(async ()=>{
     try{
       const s = await api('/api/state'); const st = await api('/api/auto/status');
       dot.className='dot'+((s.connection&&s.connection.open)?' on':'');
-      const last = st.last||{};
+      // No automatic pick running?  Ask for a live detection so the operator
+      // still sees the box (it used to vanish as soon as the pick finished).
+      let last = st.last || {};
+      let lastAt = st.lastAt || 0;
+      if (!BUSY.includes(st.state) && Date.now() - liveAt > 800){
+        liveAt = Date.now();
+        try {
+          const det = await api('/api/detect?color=' + encodeURIComponent(sel.value || 'auto'));
+          liveDet = det && det.found ? det : null;
+        } catch(e){ liveDet = null; }
+      }
+      if (!BUSY.includes(st.state) && liveDet){ last = liveDet; lastAt = Date.now(); }
       let line = '状态: '+st.state+'  ·  '+(st.message||'');
       if(last.found) line += '\n识别: '+last.color+'  面积 '+last.area+'  中心 '+last.center.map(v=>v.toFixed(2)).join(',');
       if(s.busServos && s.busServos.pulses) line += '\n脉宽: '+s.busServos.pulses.join(' / ');
       const nowKey = (s.busServos && s.busServos.pulses ? s.busServos.pulses.join(',') : '');
-      const moving = pulsesKey !== '' && nowKey !== pulsesKey;
       pulsesKey = nowKey;
       const key = JSON.stringify(last);
       if(key !== detKey){ detKey = key; detAt = Date.now(); }
-      const detAge = st.lastAt ? (Date.now() - st.lastAt) : 99999;
-      const stale = moving || detAge > 500;
-      if(stale) line += '\n（机械臂运动中，识别框为上一帧位置）';
+      const detAge = lastAt ? (Date.now() - lastAt) : 99999;
+      // Dim only when the detection is genuinely old; a running arm still shows
+      // a solid box (the operator needs to SEE it, just knows it lags slightly).
+      const stale = detAge > 800;
+      if(stale) line += '\n（画面比识别结果新，框为上一帧位置）';
       stat.textContent = line;
       const pts = last.found && last.polygon && last.polygon.length===4 ? last.polygon : null;
       if(pts){

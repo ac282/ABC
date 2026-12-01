@@ -210,7 +210,7 @@ class AutoPickService:
                 # from an old frame (that is what "no block but a box" was).
                 "last": (
                     self._last
-                    if self._last and time.monotonic() - getattr(self, "_last_at", 0.0) < 1.5
+                    if self._last and time.monotonic() - getattr(self, "_last_at", 0.0) < 2.5
                     else None
                 ),
                 # Wall-clock age of the detection so the page can dim a box
@@ -475,6 +475,16 @@ class AutoPickService:
             self._message = f"夹爪点已校准到 {self.target_cx:.2f},{self.target_cy:.2f}"
             self._save_target()
         return self.status()
+
+    def probe(self, color: str = "auto") -> dict:
+        """One-shot detection for the live overlay; does not touch the state."""
+        saved = self._color
+        try:
+            raw = str(color or "auto").strip().lower()
+            self._color = COLOR_ALIASES.get(raw, raw)
+            return self._detect()
+        finally:
+            self._color = saved
 
     def stop(self) -> dict:
         self._cancel.set()

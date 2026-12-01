@@ -517,6 +517,16 @@ def auto_place_teach(body: AutoPickBody):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
+@app.get("/api/detect")
+def detect_probe(color: str = "auto"):
+    """Live single-shot detection so the dual page keeps a box on screen even
+    when no automatic pick is running."""
+    try:
+        return auto_pick.probe(color)
+    except AutoPickError as exc:
+        return JSONResponse({"detail": str(exc), "found": False}, status_code=200)
+
+
 @app.post("/api/auto/calibrate")
 def auto_calibrate(body: AutoPickBody):
     try:
