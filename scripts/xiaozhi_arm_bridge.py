@@ -27,6 +27,45 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
+_MUTEX_HANDLE = None
+
+
+def _claim_single_instance() -> bool:
+    """Only one MCP bridge may hold the XiaoZhi endpoint at a time.
+
+    Each bridge process commits ~800 MB.  When the supervisor failed to see an
+    existing copy it started a new one every 8 seconds until Windows ran out of
+    commit and reset.  The mutex makes duplicates exit before the heavy imports.
+    """
+    global _MUTEX_HANDLE
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        handle = kernel32.CreateMutexW(None, False, "Local\\AXIS_A6_XiaoZhiBridge")
+        if not handle:
+            return True
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            return False
+        _MUTEX_HANDLE = handle
+        return True
+    except Exception:
+        return True
+
+
+if not _claim_single_instance():
+    print("[XIAOZHI] another bridge is already running; exiting", flush=True)
+    raise SystemExit(0)
+
+# numpy's bundled OpenBLAS reserves ~790 MB of commit for 24 threads just by
+# being imported.  Duplicated bridge processes turned that into an out-of-
+# commit reset; one thread is plenty for colour detection.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+
 import httpx
 import numpy as np
 from PIL import Image
@@ -829,6 +868,7 @@ def build_server() -> WebSocketTunnelMCP:
             "properties": {
                 "action": {"type": "string", "description": "open / close / set"},
                 "value": {"type": "number", "description": "action=set 时 0-100"},
+                "arm": {"type": "string", "description": "1 或 2（可选）；不填则两台一起"},
             },
             "required": ["action"],
         },
@@ -840,8 +880,12 @@ def build_server() -> WebSocketTunnelMCP:
             body = {"action": str(action).strip().lower()}
             if body["action"] == "set":
                 body["value"] = max(0.0, min(100.0, float(value)))
-            await arm_post("/api/gripper", body)
-            return "夹爪指令已发送：" + summary(await arm_get("/api/state"))
+            if both:
+                await _post_all("/api/gripper", body)
+            else:
+                await arm_post("/api/gripper", body)
+            where = "两台" if both else ("2号机" if ACTIVE_ARM["id"] == 2 else "1号机")
+            return where + "夹爪指令已发送：" + summary(await arm_get("/api/state"))
         except Exception as exc:
             return f"夹爪动作失败：{exc}"
 

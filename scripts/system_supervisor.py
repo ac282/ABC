@@ -14,6 +14,7 @@ What it restores automatically
 It never re-connects an arm that is already open, and it never touches an arm
 whose auto-pick is running, so it cannot fight the operator.
 """
+import ctypes
 import json
 import os
 import subprocess
@@ -50,6 +51,27 @@ _connecting = set()
 _last_drive = {}
 _last_restart = {}
 RESTART_COOLDOWN = 30.0
+_VOICE_RESTART_COOLDOWN = 20.0
+_MUTEX_HANDLE = None
+
+
+def acquire_single_instance(name: str) -> bool:
+    """Return False when another process already owns the named mutex."""
+    global _MUTEX_HANDLE
+    if os.name != "nt":
+        return True
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        handle = kernel32.CreateMutexW(None, False, name)
+        if not handle:
+            return True
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            return False
+        _MUTEX_HANDLE = handle
+        return True
+    except Exception:
+        return True
 
 
 def log(message: str) -> None:
@@ -90,11 +112,17 @@ _PS_QUERY = (
 
 def python_processes():
     try:
+        # PowerShell 5.1 writes the JSON as UTF-8.  With text=True Python
+        # decodes it with the GBK console code page, and any Chinese path in a
+        # command line (this project lives under D:\机械臂操控系统) kills the
+        # reader thread.  stdout then arrives empty, so every process looked
+        # dead and the supervisor spawned a new copy every 8 s until Windows
+        # ran out of commit.  Decode bytes explicitly instead.
         result = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS_QUERY],
-            capture_output=True, text=True, timeout=25,
+            capture_output=True, timeout=25,
         )
-        output = (result.stdout or "").strip()
+        output = (result.stdout or b"").decode("utf-8", "replace").strip()
     except Exception:
         return []
     if not output:
@@ -117,6 +145,11 @@ def kill(pid):
 
 def spawn(name, args, env_extra=None):
     environment = os.environ.copy()
+    # Cap BLAS threads for every child: numpy would otherwise commit ~790 MB
+    # per process on this 24-core box.
+    environment.setdefault("OPENBLAS_NUM_THREADS", "1")
+    environment.setdefault("OMP_NUM_THREADS", "1")
+    environment.setdefault("MKL_NUM_THREADS", "1")
     environment.update({k: str(v) for k, v in (env_extra or {}).items()})
     handle = (ROOT / "logs" / f"{name}.out.log").open("a", encoding="utf-8", errors="replace")
     error = (ROOT / "logs" / f"{name}.err.log").open("a", encoding="utf-8", errors="replace")
@@ -269,13 +302,24 @@ def ensure_cameras(processes, fails):
 def ensure_voice_bridge(processes):
     if not (ROOT / ".xiaozhi_mcp_url").exists():
         return
+    # One logical launch shows up as two python.exe rows here: the venv
+    # launcher and the interpreter it starts.  Do NOT "deduplicate" them by
+    # killing the newer PID -- that kills the worker and recreates the loop.
+    # The bridge's own named mutex makes a genuinely duplicate copy exit before
+    # it imports numpy/PIL.
     if any("xiaozhi_arm_bridge" in command for _pid, command in processes):
         return
+    if time.time() - _last_restart.get("voice", 0.0) < _VOICE_RESTART_COOLDOWN:
+        return
+    _last_restart["voice"] = time.time()
     spawn("xiaozhi", ["-u", "scripts/xiaozhi_arm_bridge.py"])
     log("voice bridge was down; restarted")
 
 
 def main() -> None:
+    if not acquire_single_instance("Local\\AXIS_A6_Supervisor"):
+        log("another system supervisor is already running; exiting")
+        return
     log("system supervisor started")
     fails = {port: 0 for port, _serial in CAM_STREAMS}
     while True:
