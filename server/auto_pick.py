@@ -16,6 +16,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+from . import grasp_learner
 from .vision import detect_color
 
 CAMERA_URL = os.environ.get("AXIS_CAMERA_URL", "http://127.0.0.1:8101/snapshot")
@@ -224,6 +225,14 @@ class AutoPickService:
                 ),
                 "elapsed": round(max(0.0, time.monotonic() - self._start_at), 1) if self._start_at else 0,
                 "target": [round(self.target_cx, 3), round(self.target_cy, 3)],
+                "learned": (lambda p: {
+                    "attempts": int(p.get("attempts", 0)),
+                    "wins": int(p.get("wins", 0)),
+                    "rate": grasp_learner.success_rate(p),
+                    "backoff_us": int(p.get("backoff_us", 0) or 0),
+                    "jaw_dx": float(p.get("jaw_dx", 0.0) or 0.0),
+                    "jaw_dy": float(p.get("jaw_dy", 0.0) or 0.0),
+                })(getattr(self, "_learn_params", None) or grasp_learner.load(DATA_DIR)),
             }
 
     def _load_mark(self) -> None:
@@ -446,12 +455,16 @@ class AutoPickService:
             self._retry_depth = 0
             self._flip = bool(flip)
             self._grasp_roll_override = 0
-            # Depth creep is a within-run retry aid only.  It used to survive
-            # across runs, so after a few failed grabs every new pick started
-            # 20-100 us deeper and the gripper drove PAST the block ("往前多移动").
-            # A per-arm backoff pulls the shoulder back a little every grasp, so
-            # the jaws stop short of the far face instead of past it.
-            self._grasp_depth_offset = -self._grasp_backoff()
+            # Depth creep is a within-run retry aid only; the starting depth
+            # comes from the learned parameters (or the operator's manual trim
+            # when nothing has been learned yet).
+            self._learn_params = grasp_learner.load(DATA_DIR)
+            if not (DATA_DIR / grasp_learner.PARAMS_FILE).exists():
+                # Seed the learner with the operator's manual trim so the first
+                # training round starts where the hand tuning left off.
+                self._learn_params["backoff_us"] = self._grasp_backoff()
+                grasp_learner.save(DATA_DIR, self._learn_params)
+            self._grasp_depth_offset = -int(self._learn_params.get("backoff_us", 0) or 0)
             # Without this the "rotate the jaws" step ran only on the FIRST pick
             # of a session and never again -- exactly why no jaw adjustment was
             # visible after a later calibration.
@@ -1434,6 +1447,21 @@ class AutoPickService:
         self._message = f"夹爪点已记住 {cx:.3f},{cy:.3f}"
         return {"ok": True, **payload}
 
+    def learned(self) -> dict:
+        params = getattr(self, "_learn_params", None) or grasp_learner.load(DATA_DIR)
+        return {
+            "attempts": int(params.get("attempts", 0)),
+            "wins": int(params.get("wins", 0)),
+            "rate": grasp_learner.success_rate(params),
+            "backoff_us": int(params.get("backoff_us", 0) or 0),
+            "jaw_dx": float(params.get("jaw_dx", 0.0) or 0.0),
+            "jaw_dy": float(params.get("jaw_dy", 0.0) or 0.0),
+        }
+
+    def reset_learning(self) -> dict:
+        self._learn_params = grasp_learner.reset(DATA_DIR)
+        return self.learned()
+
     def backoff(self) -> int:
         return self._grasp_backoff()
 
@@ -1693,6 +1721,14 @@ class AutoPickService:
             return []
 
     def _jaw_point(self, area: float, base: float = 1500.0) -> tuple:
+        """Learned aim point, shifted by the hill-climb's jaw offsets."""
+        cx, cy = self._jaw_point_raw(area, base)
+        params = getattr(self, "_learn_params", None) or {}
+        cx = max(0.02, min(0.98, cx + float(params.get("jaw_dx", 0.0) or 0.0)))
+        cy = max(0.02, min(0.98, cy + float(params.get("jaw_dy", 0.0) or 0.0)))
+        return cx, cy
+
+    def _jaw_point_raw(self, area: float, base: float = 1500.0) -> tuple:
         # Operator calibration wins over everything: jog the arm until the jaws
         # really surround a block, press "记住夹爪点", and this image spot is
         # where every future pick aims.  Learned samples are only a fallback.
@@ -2248,6 +2284,16 @@ class AutoPickService:
         if lift_pose is None:
             lift_pose = dict(pose)
         result = self._grasp_verify(centered, before_area)
+        # TRAINING: every attempt teaches the hill-climb which knobs work.
+        try:
+            _features = {"color": self._color, "area": int(before_area or 0)}
+            _det = self._last or {}
+            if _det.get("center"):
+                _features["center"] = [round(float(_det["center"][0]), 3), round(float(_det["center"][1]), 3)]
+            outcome = "win" if result == "ok" else ("moved" if result == "moved" else "still")
+            self._learn_params = grasp_learner.observe(DATA_DIR, outcome, _features)
+        except Exception:
+            pass
         if result == "ok":
             # The retry path (deeper + rolled) is what finally works on arm 2,
             # so persist that winning depth/angle instead of re-learning it on

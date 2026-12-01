@@ -522,6 +522,16 @@ class BackoffBody(BaseModel):
     us: int | None = None
 
 
+@app.get("/api/auto/learn")
+def auto_learned():
+    return auto_pick.learned()
+
+
+@app.post("/api/auto/learn/reset")
+def auto_learn_reset():
+    return auto_pick.reset_learning()
+
+
 @app.post("/api/auto/remember-jaw")
 def auto_remember_jaw(body: AutoPickBody):
     try:

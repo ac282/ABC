@@ -124,7 +124,9 @@ ARMS.forEach(a=>{
   const backLabel = el('span','backlabel','抓取回退');
   const btnBack = el('button','bz','退 5µs');
   const btnFwd = el('button','bz','进 5µs');
-  backRow.append(backLabel, btnBack, btnFwd);
+  const learnLabel = el('span','backlabel','学习 0/0');
+  const btnLearnReset = el('button','bz','重置学习');
+  backRow.append(backLabel, btnBack, btnFwd, learnLabel, btnLearnReset);
   wrap.append(head, view, bar, stat, backRow);
   document.getElementById('root').append(wrap);
 
@@ -146,6 +148,10 @@ ARMS.forEach(a=>{
       const r = await post('/api/auto/remember-jaw',{color:sel.value});
       stat.textContent='夹爪点已记住：画面 '+r.cx.toFixed(3)+','+r.cy.toFixed(3)+'（面积 '+r.area+'）';
     }catch(e){ stat.textContent='记住夹爪点失败: '+e; } };
+  btnLearnReset.onclick = async ()=>{ try{ const r = await post('/api/auto/learn/reset');
+      learnLabel.textContent='学习 0/0';
+      stat.textContent='学习参数已重置（回退 '+r.backoff_us+' µs，目标偏移 '+r.jaw_dx.toFixed(2)+','+r.jaw_dy.toFixed(2)+'）';
+    }catch(e){ stat.textContent='重置学习失败: '+e; } };
   btnBack.onclick = ()=>nudgeBack(5);
   btnFwd.onclick = ()=>nudgeBack(-5);
   refreshBack();
@@ -425,6 +431,11 @@ ARMS.forEach(a=>{
         } catch(e){ liveDet = null; }
       }
       if (!BUSY.includes(st.state) && liveDet){ last = liveDet; lastAt = Date.now(); }
+      if (st.learned){
+        const L = st.learned;
+        learnLabel.textContent = '学习 ' + L.wins + '/' + L.attempts + (L.attempts ? ' (' + L.rate + '%)' : '');
+        learnLabel.title = '回退 ' + L.backoff_us + ' µs · 瞄准偏移 ' + L.jaw_dx.toFixed(3) + ',' + L.jaw_dy.toFixed(3);
+      }
       let line = '状态: '+st.state+'  ·  '+(st.message||'');
       if(last.found) line += '\n识别: '+last.color+'  面积 '+last.area+'  中心 '+last.center.map(v=>v.toFixed(2)).join(',');
       if(s.busServos && s.busServos.pulses) line += '\n脉宽: '+s.busServos.pulses.join(' / ');
