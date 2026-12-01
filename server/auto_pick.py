@@ -1080,7 +1080,10 @@ class AutoPickService:
         if target == before:
             return False
         self.controller.set_bus_servo(channel, target, time_ms)
-        self._sleep(0.5)
+        # 0.5 s made every alignment iteration cost ~1.5 s and a full pick 70 s+.
+        # The move itself is commanded with time_ms; one frame at ~10 fps is
+        # enough settling, so 0.3 s keeps the loop honest and twice as fast.
+        self._sleep(0.3)
         return self._pulse(channel) != before
 
     def _approach_and_center(self) -> bool:
@@ -1297,7 +1300,7 @@ class AutoPickService:
                 # Gains come from a measured image Jacobian: a 4 deg base move
                 # shifts the block by 0.09 in x, so 45 deg per unit error.
                 self._message = "慢慢校准左右"
-                if not self._step_axis(1, max(-5.0, min(5.0, -err_x * 45.0)), 320):
+                if not self._step_axis(1, max(-7.0, min(7.0, -err_x * 45.0)), 320):
                     x_stuck += 1
                 continue
             if not y_ok:
@@ -1306,11 +1309,11 @@ class AutoPickService:
                     # picture vertically too (measured -0.067 per 4 deg).  This
                     # is the "adjust the angle instead of giving up" path.
                     self._message = "腕部到限位，用大臂校准上下"
-                    if not self._step_axis(2, max(-4.0, min(4.0, -err_y * 60.0)), 380):
+                    if not self._step_axis(2, max(-5.0, min(5.0, -err_y * 60.0)), 380):
                         y_stuck += 1
                 else:
                     self._message = "慢慢校准上下"
-                    if not self._step_axis(4, max(-5.0, min(5.0, -err_y * 46.0)), 340):
+                    if not self._step_axis(4, max(-7.0, min(7.0, -err_y * 46.0)), 340):
                         y_stuck += 1
                 continue
             if area > SIZE_MAX_RATIO * target_area:
