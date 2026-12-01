@@ -1478,6 +1478,15 @@ class AutoPickService:
         target = max(grasp_learner.BACKOFF_MIN, min(grasp_learner.BACKOFF_MAX, target))
         try:
             params["backoff_us"] = target
+            # A manual trim is the operator's decision: treat it as the new
+            # known-good so the learner does not silently revert it after the
+            # next failed attempt.
+            params["last_good"] = {
+                "backoff_us": target,
+                "jaw_dx": float(params.get("jaw_dx", 0.0) or 0.0),
+                "jaw_dy": float(params.get("jaw_dy", 0.0) or 0.0),
+            }
+            params["fails_since_good"] = 0
             self._learn_params = params
             grasp_learner.save(DATA_DIR, params)
         except Exception:
