@@ -443,6 +443,10 @@ class AutoPickService:
             self._retry_depth = 0
             self._flip = bool(flip)
             self._grasp_roll_override = 0
+            # Depth creep is a within-run retry aid only.  It used to survive
+            # across runs, so after a few failed grabs every new pick started
+            # 20-100 us deeper and the gripper drove PAST the block ("往前多移动").
+            self._grasp_depth_offset = 0
             # Without this the "rotate the jaws" step ran only on the FIRST pick
             # of a session and never again -- exactly why no jaw adjustment was
             # visible after a later calibration.
@@ -2164,6 +2168,7 @@ class AutoPickService:
             pass
         # Recheck passed: reset the learned tweaks and carry the block.
         self._grasp_roll_override = 0
+        self._grasp_depth_offset = 0
         self._lift_in_stages(lift_pose)
         # Carry the cube to its colour spot and put it down gently.
         try:
