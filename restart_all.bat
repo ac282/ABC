@@ -18,9 +18,9 @@ start "arm2" /d "%ROOT%" cmd /c "set AXIS_NO_AUTO_CONNECT=1&& set AXIS_CAMERA_UR
 
 rem Camera serials differ per machine: override with AXIS_CAM1_SERIAL / AXIS_CAM2_SERIAL.
 set "CAM1=%AXIS_CAM1_SERIAL%"
-if "%CAM1%"=="" set "CAM1=3180345E3532"
+if "%CAM1%"=="" set "CAM1=315E34473532"
 set "CAM2=%AXIS_CAM2_SERIAL%"
-if "%CAM2%"=="" set "CAM2=315E34473532"
+if "%CAM2%"=="" set "CAM2=3180345E3532"
 
 echo [4/6] starting system supervisor...
 rem The supervisor owns the arm services, both camera bridges and the voice

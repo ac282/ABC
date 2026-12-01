@@ -28,8 +28,8 @@ LOG = ROOT / "logs" / "camera_supervisor.log"
 
 # (http port, camera USB serial).  8101 = left arm camera, 8102 = right arm.
 STREAMS = [
-    (8101, os.environ.get("AXIS_CAM1_SERIAL", "3180345E3532")),
-    (8102, os.environ.get("AXIS_CAM2_SERIAL", "315E34473532")),
+    (8101, os.environ.get("AXIS_CAM1_SERIAL", "315E34473532")),
+    (8102, os.environ.get("AXIS_CAM2_SERIAL", "3180345E3532")),
 ]
 INTERVAL = 8.0
 FAILS_TO_RESTART = 2

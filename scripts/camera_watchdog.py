@@ -17,8 +17,8 @@ LOG = ROOT / "logs" / "camera_watchdog.log"
 # (http port, OpenMV USB serial).  The serial keeps us on the same physical
 # camera when Windows renumbers COM ports after a replug.
 STREAMS = [
-    (8101, os.environ.get("AXIS_CAM1_SERIAL", "3180345E3532")),
-    (8102, os.environ.get("AXIS_CAM2_SERIAL", "315E34473532")),
+    (8101, os.environ.get("AXIS_CAM1_SERIAL", "315E34473532")),
+    (8102, os.environ.get("AXIS_CAM2_SERIAL", "3180345E3532")),
 ]
 INTERVAL = 15
 FAILS = 3

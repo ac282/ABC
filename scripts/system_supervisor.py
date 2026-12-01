@@ -32,9 +32,13 @@ LOG = ROOT / "logs" / "system_supervisor.log"
 INTERVAL = 8.0
 # Camera USB serial numbers are per machine: override them in the environment
 # when this runs on another robot.  8101 = left arm camera, 8102 = right.
+# 8101 is served to arm 1 (8765) and must be the camera BOLTED to arm 1.
+# Verified with an ego-motion test: move arm 1, the camera on it sees the whole
+# scene swing.  (An earlier swap had these two serials the other way round,
+# which made every pick use the other arm's camera.)
 CAM_STREAMS = [
-    (8101, os.environ.get("AXIS_CAM1_SERIAL", "3180345E3532")),
-    (8102, os.environ.get("AXIS_CAM2_SERIAL", "315E34473532")),
+    (8101, os.environ.get("AXIS_CAM1_SERIAL", "315E34473532")),
+    (8102, os.environ.get("AXIS_CAM2_SERIAL", "3180345E3532")),
 ]
 CAM_FAILS_TO_RESTART = 2
 ARM_SERVICES = [
