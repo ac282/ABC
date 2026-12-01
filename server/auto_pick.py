@@ -1237,7 +1237,7 @@ class AutoPickService:
                                 break
                             # Compute from the NEUTRAL wrist (no stacking) and
                             # aim the jaw opening at the cube'''s face.
-                            _target = 1500 + int(round(_ang * 7.4))
+                            _target = 1500 + int(round(self._roll_sign() * _ang * 7.4))
                             if _target < 700 or _target > 2300:
                                 self._message = "腕部到限位，用大臂/底座配合找角度"
                                 break
@@ -1392,6 +1392,30 @@ class AutoPickService:
                     "elbow": int(raw.get("elbow", 0))}
         except Exception:
             return {"base": 0, "shoulder": 0, "elbow": 0}
+
+    def _roll_sign(self) -> int:
+        """Direction that turns the jaws toward the block's measured angle.
+
+        The camera on both arms is mounted on the forearm, NOT on the rolling
+        wrist (verified: S5 +/-43 deg leaves the picture byte-identical), so the
+        jaw direction cannot be seen in the image.  Which way is correct depends
+        on how that arm's jaw block is mounted, hence a per-arm sign file that
+        the retry logic flips when a grasp comes up empty.
+        """
+        try:
+            raw = json.loads((DATA_DIR / "roll.json").read_text(encoding="utf-8"))
+            return -1 if int(raw.get("sign", 1)) < 0 else 1
+        except Exception:
+            return 1
+
+    def _flip_roll_sign(self) -> None:
+        cur = self._roll_sign()
+        try:
+            (DATA_DIR / "roll.json").write_text(json.dumps({"sign": -cur}), encoding="utf-8")
+            self._message = (self._message + "（转腕方向改为 "
+                             + ("+" if -cur > 0 else "-") + "，下次生效）")
+        except Exception:
+            pass
 
     def _learn_offset(self, d1: int, d2: int, d3: int) -> None:
         """Fold a successful micro-adjustment into the stored per-arm offset."""
@@ -2189,6 +2213,10 @@ class AutoPickService:
             self._grasp_depth_offset = min(100, getattr(self, "_grasp_depth_offset", 0) + 20)
             # ... and it also rotates the grasp angle for the next attempt.
             self._grasp_roll_override = (getattr(self, "_grasp_roll_override", 0) + 15) % 90
+            # An empty grab with the jaws turned the "wrong" way is exactly what
+            # a mirrored jaw mount looks like: flip the roll direction so the
+            # next attempt turns them the other way.
+            self._flip_roll_sign()
             if self._retry_depth > 5:
                 self._state = "error"
                 self._message = "多次重抓仍抓空，请把方块摆正或检查夹爪"
