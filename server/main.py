@@ -517,6 +517,29 @@ def auto_place_teach(body: AutoPickBody):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
+class BackoffBody(BaseModel):
+    delta: int = 0
+    us: int | None = None
+
+
+@app.post("/api/auto/remember-jaw")
+def auto_remember_jaw(body: AutoPickBody):
+    try:
+        return auto_pick.remember_jaw(body.color)
+    except AutoPickError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.get("/api/auto/backoff")
+def auto_backoff():
+    return {"us": auto_pick.backoff()}
+
+
+@app.post("/api/auto/backoff")
+def auto_backoff_set(body: BackoffBody):
+    return {"us": auto_pick.set_backoff(body.delta, body.us)}
+
+
 @app.get("/api/detect")
 def detect_probe(color: str = "auto"):
     """Live single-shot detection so the dual page keeps a box on screen even

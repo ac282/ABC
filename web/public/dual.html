@@ -40,6 +40,9 @@
   .loopbar .name{font-size:13px;color:var(--txt)}
   .loopbar .info{font-size:12px;color:var(--acc)}
   .loopbar .hint{font-size:12px;color:var(--dim);margin-left:auto}
+  .backrow{display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid var(--line)}
+  .backrow .backlabel{font-size:12px;color:var(--acc)}
+  .backrow .bz{font-size:12px;padding:3px 8px}
   #poly.stale{opacity:.6;stroke-dasharray:7 5}
   #poly.stale .staledot{opacity:.5}
 </style>
@@ -105,6 +108,7 @@ ARMS.forEach(a=>{
   const btnOpen = el('button',null,'松爪');
   const btnClose = el('button',null,'夹紧');
   const btnHome = el('button',null,'复位');
+  const btnJaw = el('button',null,'记住夹爪点');
   const btnReArm = el('button',null,'重连机械臂');
   const btnReCam = el('button',null,'重启摄像头');
   const btnWave = el('button',null,'打招呼');
@@ -114,9 +118,14 @@ ARMS.forEach(a=>{
    ['twist','扭腰'],['swing','摆臂'],['tap','敲桌面'],['raise','举手'],['wave2','挥手'],['point','指一指'],['flick','弹腕']]
     .forEach(([v,t])=>{ const o=el('option',null,t); o.value=v; actSel.append(o); });
   const btnAct = el('button',null,'执行动作');
-  bar.append(btnConn, btnDrive, sel, btnGo, btnStop, btnOpen, btnClose, btnHome, btnWave, actSel, btnAct, btnReArm, btnReCam);
+  bar.append(btnConn, btnDrive, sel, btnGo, btnStop, btnOpen, btnClose, btnHome, btnJaw, btnWave, actSel, btnAct, btnReArm, btnReCam);
   const stat = el('div','stat','连接中…');
-  wrap.append(head, view, bar, stat);
+  const backRow = el('div','backrow');
+  const backLabel = el('span','backlabel','抓取回退');
+  const btnBack = el('button','bz','退 5µs');
+  const btnFwd = el('button','bz','进 5µs');
+  backRow.append(backLabel, btnBack, btnFwd);
+  wrap.append(head, view, bar, stat, backRow);
   document.getElementById('root').append(wrap);
 
   // Surface HTTP failures instead of silently returning the error body: a 409
@@ -126,6 +135,20 @@ ARMS.forEach(a=>{
       if(!r.ok){ throw new Error((data && (data.detail || data.message)) || ('HTTP '+r.status)); }
       return data; });
   const post = (p, body)=>api(p,{method:'POST', body: body?JSON.stringify(body):undefined});
+
+  // 抓取回退微调：+ 把夹爪往回收（抓空时加），- 往里进（够不着时减）
+  const refreshBack = async ()=>{ try{ const r = await api('/api/auto/backoff'); backLabel.textContent='抓取回退 '+r.us+' µs'; }catch(e){ backLabel.textContent='抓取回退 ?'; } };
+  const nudgeBack = async (delta)=>{ try{ const r = await post('/api/auto/backoff',{delta});
+      backLabel.textContent='抓取回退 '+r.us+' µs';
+      stat.textContent='抓取回退已调到 '+r.us+' µs（下一次抓取生效）';
+    }catch(e){ stat.textContent='回退调整失败: '+e; } };
+  btnJaw.onclick = async ()=>{ try{
+      const r = await post('/api/auto/remember-jaw',{color:sel.value});
+      stat.textContent='夹爪点已记住：画面 '+r.cx.toFixed(3)+','+r.cy.toFixed(3)+'（面积 '+r.area+'）';
+    }catch(e){ stat.textContent='记住夹爪点失败: '+e; } };
+  btnBack.onclick = ()=>nudgeBack(5);
+  btnFwd.onclick = ()=>nudgeBack(-5);
+  refreshBack();
 
   btnConn.onclick = async ()=>{ stat.textContent='正在连接 '+a.port+'…';
     try{ await post('/api/device/connect',{port:a.port,baudrate:115200,protocol:'micropython'}); const s=await api('/api/state');

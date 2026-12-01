@@ -1414,9 +1414,39 @@ class AutoPickService:
         """Microseconds to pull the shoulder back before the final descent."""
         try:
             raw = json.loads((DATA_DIR / "grasp_backoff.json").read_text(encoding="utf-8"))
-            return max(0, min(80, int(raw.get("us", 0))))
+            return max(0, min(120, int(raw.get("us", 0))))
         except Exception:
             return 0
+
+    def remember_jaw(self, color: str = "auto") -> dict:
+        """Record where the block sits when the jaws are really around it."""
+        det = self.probe(color)
+        if not det.get("found"):
+            raise AutoPickError("画面里没有检测到方块")
+        area = float(det.get("area", 0) or 0)
+        cx, cy = float(det["center"][0]), float(det["center"][1])
+        payload = {"area": int(area), "cx": round(cx, 4), "cy": round(cy, 4),
+                   "base": int(self._pulse(1))}
+        try:
+            (DATA_DIR / "jaw_calibrated.json").write_text(json.dumps(payload), encoding="utf-8")
+        except Exception:
+            pass
+        self._message = f"夹爪点已记住 {cx:.3f},{cy:.3f}"
+        return {"ok": True, **payload}
+
+    def backoff(self) -> int:
+        return self._grasp_backoff()
+
+    def set_backoff(self, delta: int = 0, us: int | None = None) -> int:
+        """Operator trim: + pulls the jaws back, - pushes them in."""
+        current = self._grasp_backoff()
+        target = int(us) if us is not None else current + int(delta)
+        target = max(0, min(120, target))
+        try:
+            (DATA_DIR / "grasp_backoff.json").write_text(json.dumps({"us": target}), encoding="utf-8")
+        except Exception:
+            pass
+        return target
 
     def _roll_sign(self) -> int:
         """Direction that turns the jaws toward the block's measured angle.
@@ -1663,6 +1693,16 @@ class AutoPickService:
             return []
 
     def _jaw_point(self, area: float, base: float = 1500.0) -> tuple:
+        # Operator calibration wins over everything: jog the arm until the jaws
+        # really surround a block, press "记住夹爪点", and this image spot is
+        # where every future pick aims.  Learned samples are only a fallback.
+        try:
+            cal = json.loads((DATA_DIR / "jaw_calibrated.json").read_text(encoding="utf-8"))
+            cx = min(0.95, max(0.05, float(cal["cx"])))
+            cy = min(0.95, max(0.05, float(cal["cy"])))
+            return cx, cy
+        except Exception:
+            pass
         rows = self._jaw_samples()
         if not rows:
             return REF_TARGET_CX, REF_TARGET_CY
