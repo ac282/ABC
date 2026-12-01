@@ -21,6 +21,9 @@ from pathlib import Path
 PARAMS_FILE = "grasp_learned.json"
 LOG_FILE = "grasp_log.jsonl"
 
+BACKOFF_MIN = -40
+BACKOFF_MAX = 120
+
 DEFAULTS = {
     "backoff_us": 0,
     "jaw_dx": 0.0,
@@ -84,9 +87,12 @@ def observe(data_dir: Path, outcome: str, features: dict | None = None) -> dict:
             params["jaw_dy"] = float(base.get("jaw_dy", 0.0))
             knob = random.choice(("backoff_us", "jaw_dx", "jaw_dy"))
             if knob == "backoff_us":
-                # an empty grab means the jaws travelled too far: pull back
-                step = 20 if outcome == "still" else 10
-                params["backoff_us"] = int(_clamp(params["backoff_us"] + step, 0, 120))
+                # "still" (block untouched, jaws closed on air) is what this
+                # rig shows when the jaws stop ABOVE/BEHIND the cube -- the
+                # operator's fix is to dive deeper, i.e. a smaller backoff.
+                # "moved" means the first attempt shoved the cube: pull back.
+                step = -10 if outcome == "still" else 10
+                params["backoff_us"] = int(_clamp(params["backoff_us"] + step, BACKOFF_MIN, BACKOFF_MAX))
             elif knob == "jaw_dx":
                 params["jaw_dx"] = round(_clamp(params["jaw_dx"] + random.choice((-0.02, 0.02)), -0.15, 0.15), 4)
             else:

@@ -1466,10 +1466,22 @@ class AutoPickService:
         return self._grasp_backoff()
 
     def set_backoff(self, delta: int = 0, us: int | None = None) -> int:
-        """Operator trim: + pulls the jaws back, - pushes them in."""
-        current = self._grasp_backoff()
+        """Operator trim: + pulls the jaws back, - pushes them deeper.
+
+        Writes both the learner parameters (what the picker actually applies)
+        and the legacy trim file, so the button works whether or not the
+        learner has data for this arm.
+        """
+        params = getattr(self, "_learn_params", None) or grasp_learner.load(DATA_DIR)
+        current = int(params.get("backoff_us", self._grasp_backoff()) or 0)
         target = int(us) if us is not None else current + int(delta)
-        target = max(0, min(120, target))
+        target = max(grasp_learner.BACKOFF_MIN, min(grasp_learner.BACKOFF_MAX, target))
+        try:
+            params["backoff_us"] = target
+            self._learn_params = params
+            grasp_learner.save(DATA_DIR, params)
+        except Exception:
+            pass
         try:
             (DATA_DIR / "grasp_backoff.json").write_text(json.dumps({"us": target}), encoding="utf-8")
         except Exception:
@@ -2154,7 +2166,16 @@ class AutoPickService:
                 except Exception:
                     _near = False
                 _dip = 4 if _near else 12
-                pose[2] = max(grasp_shoulder_floor, pose[2] - _dip - far_extra - getattr(self, "_grasp_depth_offset", 0))
+                # A cube at the edge of the frame is seen at a steeper angle, so
+                # the parallax pushes the jaws higher above it; the operator
+                # reports "edge cubes are the ones that grab air".  Descend a
+                # little further for a blob that touches the picture border.
+                try:
+                    _edge = int((self._last or {}).get("border", 0) or 0) >= 1
+                except Exception:
+                    _edge = False
+                _edge_extra = 12 if _edge else 0
+                pose[2] = max(grasp_shoulder_floor, pose[2] - _dip - far_extra - _edge_extra - getattr(self, "_grasp_depth_offset", 0))
                 pose[3] = min(2500, pose[3] + 12)
                 if roll_offset:
                     pose[5] = max(700, min(2300, pose[5] + roll_offset))
